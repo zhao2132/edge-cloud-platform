@@ -1,0 +1,27 @@
+{
+  "start": "2026-01-01T00:00:00Z",
+  "before": "2026-01-01T12:00:00Z",
+  "points": [
+    {
+      "point_id": "1001",
+      "unit": "°C",
+      "minimum": -40,
+      "maximum": 125,
+      "cadence_seconds": 60
+    },
+    {
+      "point_id": "1002",
+      "unit": "mm/s",
+      "minimum": 0,
+      "maximum": 20,
+      "cadence_seconds": 60
+    },
+    {
+      "point_id": "1003",
+      "unit": "L/min",
+      "minimum": 0,
+      "maximum": 120,
+      "cadence_seconds": 60
+    }
+  ]
+}

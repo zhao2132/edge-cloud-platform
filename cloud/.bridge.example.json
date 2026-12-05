@@ -1,0 +1,14 @@
+{
+  "bluebird_url": "http://127.0.0.1:9166",
+  "bluebird_credentials_file": "/path/to/bluebird/credentials.json",
+  "cloud_url": "http://127.0.0.1:8000",
+  "cloud_node_id": "00000000-0000-0000-0000-000000000000",
+  "cloud_node_token": "",
+  "targets": [{"collector_id": "101", "tag_id": "1001"}],
+  "source_timezone": null,
+  "poll_seconds": 5,
+  "timeout_seconds": 5,
+  "enable_commands": false,
+  "write_targets": [],
+  "journal_path": "data/command-journal.sqlite3"
+}

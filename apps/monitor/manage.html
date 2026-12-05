@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="same-origin">
+  <title data-zh="节点管理 · 边缘云平台" data-en="Node management · Edge Node Cloud">节点管理 · 边缘云平台</title>
+  <link rel="stylesheet" href="/monitor/monitor.css">
+  <link rel="stylesheet" href="/manage/management.css">
+  <script type="module" src="/manage/management.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap bar-inner">
+      <a class="brand" href="/manage/" aria-label="边缘云平台节点管理" data-zh-aria-label="边缘云平台节点管理" data-en-aria-label="Edge Node Cloud management">
+        <svg aria-hidden="true" viewBox="0 0 32 32"><rect x="1" y="1" width="30" height="30" rx="8" fill="currentColor"/><path d="M6 19h5l3-9 4 14 3-8h5" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>
+        <span data-zh="边缘云平台" data-en="Edge Node Cloud">边缘云平台</span>
+      </a>
+      <nav class="product-nav" aria-label="应用导航" data-zh-aria-label="应用导航" data-en-aria-label="Application navigation">
+        <a href="/monitor/" data-zh="实时看板" data-en="Live monitor">实时看板</a>
+        <button type="button" id="language-switch" class="secondary" lang="en">English</button>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="page-heading">
+      <h1 data-zh="节点管理" data-en="Node management">节点管理</h1>
+      <div id="account-bar" hidden>
+        <span id="identity"></span>
+        <button type="button" class="secondary" id="logout" data-zh="退出" data-en="Sign out">退出</button>
+      </div>
+    </div>
+    <p id="session-status" role="status">正在检查登录状态…</p>
+    <section class="panel login-panel" id="login-panel" aria-labelledby="login-title" hidden>
+      <h2 id="login-title" data-zh="账号登录" data-en="Sign in">账号登录</h2>
+      <form id="login-form">
+        <label for="username" data-zh="用户名" data-en="Username">用户名</label>
+        <input id="username" name="username" type="text" required maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false">
+        <label for="password" data-zh="密码" data-en="Password">密码</label>
+        <input id="password" name="password" type="password" required maxlength="256" autocomplete="current-password">
+        <button class="primary" id="login" type="submit" data-zh="登录" data-en="Sign in">登录</button>
+      </form>
+    </section>
+    <div class="layout" id="workspace" hidden>
+      <aside class="sidebar panel">
+        <section aria-labelledby="sources-title">
+          <h2 id="sources-title" data-zh="数据来源" data-en="Source">数据来源</h2>
+          <div class="controls">
+            <label for="node-select" data-zh="边缘节点" data-en="Edge node">边缘节点</label>
+            <select id="node-select" disabled><option data-zh="正在加载…" data-en="Loading…">正在加载…</option></select>
+            <label for="point-select" data-zh="测点" data-en="Measurement point">测点</label>
+            <select id="point-select" disabled><option data-zh="等待选择节点" data-en="Select a node first">等待选择节点</option></select>
+            <button type="button" class="secondary" id="refresh" data-zh="刷新列表" data-en="Refresh">刷新列表</button>
+          </div>
+          <p id="source-status" class="note" role="status"></p>
+        </section>
+        <section id="key-shortcut" hidden><a href="#keys-panel" data-zh="接入密钥" data-en="API keys">接入密钥</a></section>
+        <section id="unknown-shortcut" hidden><a href="#unknown-panel" data-zh="指令复核" data-en="Command review">指令复核</a></section>
+      </aside>
+      <div class="workspace">
+        <section class="panel rule-panel" aria-labelledby="rule-title">
+          <div class="section-heading">
+            <div><h2 id="rule-title" data-zh="高温告警规则" data-en="High-temperature rule">高温告警规则</h2><p class="note" id="point-name"></p></div>
+            <span class="badge" id="access-mode"></span>
+          </div>
+          <div class="rule-content">
+            <p id="rule-summary"></p>
+            <form id="rule-form" hidden>
+              <div class="rule-fields">
+                <div><label for="high" data-zh="触发阈值" data-en="Trigger threshold">触发阈值</label><input id="high" name="high" type="number" step="any" required></div>
+                <div><label for="recovery" data-zh="恢复阈值" data-en="Recovery threshold">恢复阈值</label><input id="recovery" name="recovery" type="number" step="any" required></div>
+                <div><label for="unit" data-zh="单位" data-en="Unit">单位</label><input id="unit" name="unit" type="text" required maxlength="32" spellcheck="false" placeholder="例如 °C" data-zh-placeholder="例如 °C" data-en-placeholder="e.g. °C"></div>
+              </div>
+              <p class="note" data-zh="读数超过触发阈值时告警，降到恢复阈值或以下时恢复。单位应与上报读数一致。" data-en="An alarm triggers above the trigger threshold and resolves at or below the recovery threshold. Match the unit used in reported measurements.">读数超过触发阈值时告警，降到恢复阈值或以下时恢复。单位应与上报读数一致。</p>
+              <button id="save-rule" type="submit" class="primary" data-zh="保存规则" data-en="Save rule">保存规则</button>
+            </form>
+            <p class="feedback" id="rule-status" role="status"></p>
+          </div>
+        </section>
+        <section class="panel records" aria-labelledby="alarm-title">
+          <div class="section-heading"><h2 id="alarm-title" data-zh="告警记录" data-en="Alarm history">告警记录</h2>
+            <span class="badge" id="alarm-state">未选测点</span></div>
+          <div class="table-scroll" id="alarm-table" hidden>
+            <table>
+              <thead><tr><th scope="col" data-zh="状态" data-en="Status">状态</th><th scope="col" data-zh="触发读数 / 时间" data-en="Trigger value / time">触发读数 / 时间</th><th scope="col" data-zh="恢复读数 / 时间" data-en="Recovery value / time">恢复读数 / 时间</th></tr></thead>
+              <tbody id="alarm-body"></tbody>
+            </table>
+          </div>
+          <p class="alarm-summary" id="alarm-status" role="status">选择测点后查看告警记录。</p>
+        </section>
+        <section class="panel records" id="unknown-panel" aria-labelledby="unknown-title" hidden>
+          <div class="section-heading">
+            <div><h2 id="unknown-title" data-zh="指令复核" data-en="Command review">指令复核</h2><p class="note" id="unknown-node"></p></div>
+            <button type="button" class="secondary" id="unknown-refresh" data-zh="刷新" data-en="Refresh">刷新</button>
+          </div>
+          <div class="review-content">
+            <label for="unknown-view" data-zh="查看记录" data-en="View">查看记录</label>
+            <select id="unknown-view">
+              <option value="pending" data-zh="待确认" data-en="Pending review">待确认</option>
+              <option value="released" data-zh="已解除" data-en="Release history">已解除</option>
+            </select>
+            <p id="unknown-status" class="note" role="status"></p>
+          </div>
+          <div class="table-scroll" id="unknown-table" hidden>
+            <table>
+              <thead><tr><th scope="col" data-zh="设备 / 测点" data-en="Device / point">设备 / 测点</th><th scope="col" data-zh="请求值 / 指令编号" data-en="Requested value / command ID">请求值 / 指令编号</th><th scope="col" data-zh="领取时间 / 执行结果" data-en="Claim time / outcome">领取时间 / 执行结果</th><th scope="col" id="unknown-action-title">操作</th></tr></thead>
+              <tbody id="unknown-body"></tbody>
+            </table>
+          </div>
+          <div class="review-content">
+            <button type="button" class="secondary" id="unknown-more" hidden data-zh="显示更多" data-en="Load more">显示更多</button>
+            <form id="unknown-form" hidden>
+              <h3 data-zh="人工解除测点暂停" data-en="Manually release point">人工解除测点暂停</h3>
+              <p class="note" id="unknown-selected"></p>
+              <p data-zh="解除后，边缘节点可以领取此测点排队的后续指令。原指令的执行结果仍以设备回执为准。" data-en="After release, the edge node can claim later commands queued for this point. The original command outcome still follows the device receipt.">解除后，边缘节点可以领取此测点排队的后续指令。原指令的执行结果仍以设备回执为准。</p>
+              <label for="unknown-note" data-zh="处理备注" data-en="Review note">处理备注</label>
+              <input id="unknown-note" maxlength="100" required autocomplete="off" placeholder="记录你如何核实旧指令已经停止" data-zh-placeholder="记录你如何核实旧指令已经停止" data-en-placeholder="Record how you verified the earlier command has stopped">
+              <label class="review-confirm"><input id="unknown-confirm" type="checkbox" required><span data-zh="我已核实旧执行已停止，此指令没有运行中或挂起的写入。" data-en="I verified the earlier execution has stopped and this command has no active or pending writes.">我已核实旧执行已停止，此指令没有运行中或挂起的写入。</span></label>
+              <div class="review-actions">
+                <button id="unknown-release" class="primary" type="submit" disabled data-zh="确认解除" data-en="Release">确认解除</button>
+                <button id="unknown-cancel" class="secondary" type="button" data-zh="取消" data-en="Cancel">取消</button>
+              </div>
+            </form>
+            <p id="unknown-feedback" class="feedback" role="status"></p>
+          </div>
+        </section>
+        <section class="panel records" id="keys-panel" aria-labelledby="keys-title" hidden>
+          <div class="section-heading">
+            <h2 id="keys-title" data-zh="接入密钥" data-en="API keys">接入密钥</h2>
+            <button type="button" id="keys-refresh" class="secondary" data-zh="刷新列表" data-en="Refresh">刷新列表</button>
+          </div>
+          <div class="key-content">
+            <details id="key-creator">
+              <summary data-zh="创建密钥" data-en="Create key">创建密钥</summary>
+              <form id="key-form" autocomplete="off">
+                <fieldset id="key-fields">
+                  <div class="key-grid">
+                    <label><span data-zh="名称" data-en="Name">名称</span><input id="key-name" required maxlength="100" placeholder="例如：泵站告警服务" data-zh-placeholder="例如：泵站告警服务" data-en-placeholder="e.g. Pump alarm service"></label>
+                    <label><span data-zh="角色" data-en="Role">角色</span><select id="key-role"><option value="viewer" data-zh="观察者" data-en="Viewer">观察者</option><option value="operator" data-zh="操作员" data-en="Operator">操作员</option></select></label>
+                    <label><span data-zh="到期时间" data-en="Expiry">到期时间</span><input id="key-expires" type="datetime-local" aria-describedby="expiry-note"></label>
+                  </div>
+                  <p class="note" id="expiry-note" data-zh="到期时间使用本地时间，留空表示长期有效。" data-en="Expiry uses local time. Leave blank for no expiry.">到期时间使用本地时间，留空表示长期有效。</p>
+                  <fieldset class="scope-builder">
+                    <legend data-zh="授权范围" data-en="Access scope">授权范围</legend>
+                    <div class="key-grid">
+                      <label><span data-zh="边缘节点" data-en="Edge node">边缘节点</span><select id="key-node" disabled></select></label>
+                      <label><span data-zh="测点范围" data-en="Points">测点范围</span><select id="key-scope" disabled></select></label>
+                    </div>
+                    <label id="grant-write-field" hidden><input id="key-write" type="checkbox"><span data-zh="允许写入" data-en="Allow writes">允许写入</span></label>
+                    <button type="button" id="add-grant" class="secondary" disabled data-zh="添加授权范围" data-en="Add grant">添加授权范围</button>
+                    <p class="note" id="scope-status" role="status"></p>
+                    <ul id="grant-list" aria-label="已选择的授权范围" data-zh-aria-label="已选择的授权范围" data-en-aria-label="Selected access grants"></ul>
+                  </fieldset>
+                  <button type="submit" id="create-key" class="primary" disabled data-zh="创建密钥" data-en="Create key">创建密钥</button>
+                </fieldset>
+              </form>
+            </details>
+            <div id="key-reveal" hidden>
+              <label for="key-secret" data-zh="新密钥" data-en="New API key">新密钥</label>
+              <p class="note" id="key-secret-note" data-zh="密钥仅在本次创建时显示。请复制到消费系统的配置中。" data-en="This key is shown only once. Copy it to the consumer application's configuration.">密钥仅在本次创建时显示。请复制到消费系统的配置中。</p>
+              <input type="text" readonly id="key-secret" autocomplete="off" spellcheck="false" aria-describedby="key-secret-note">
+              <button type="button" id="discard-secret" class="secondary" data-zh="已保存，关闭" data-en="Saved, close">已保存，关闭</button>
+            </div>
+            <p class="feedback" id="key-feedback" role="status"></p>
+          </div>
+          <div class="table-scroll" id="keys-table" hidden><table>
+            <thead><tr><th scope="col" data-zh="名称 / 角色" data-en="Name / role">名称 / 角色</th><th scope="col" data-zh="授权范围" data-en="Access scope">授权范围</th><th scope="col" data-zh="状态 / 有效期" data-en="Status / expiry">状态 / 有效期</th><th scope="col" data-zh="操作" data-en="Actions">操作</th></tr></thead>
+            <tbody id="keys-body"></tbody>
+          </table></div>
+          <p class="alarm-summary" id="keys-status" role="status"></p>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

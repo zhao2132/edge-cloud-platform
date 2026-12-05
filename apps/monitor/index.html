@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title data-zh="实时监控 · 边缘云平台" data-en="Live monitor · Edge Node Cloud">实时监控 · 边缘云平台</title>
+  <link rel="stylesheet" href="./monitor.css">
+  <script type="module" src="./monitor.js"></script>
+</head>
+<body>
+  <header class="topbar"><div class="wrap bar-inner">
+    <a class="brand" href="./" aria-label="边缘云平台首页" data-zh-aria-label="边缘云平台首页" data-en-aria-label="Edge Node Cloud home">
+      <svg aria-hidden="true" viewBox="0 0 32 32"><rect x="1" y="1" width="30" height="30" rx="8" fill="currentColor"/><path d="M6 19h5l3-9 4 14 3-8h5" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>
+      <span data-zh="边缘云平台" data-en="Edge Node Cloud">边缘云平台</span>
+    </a>
+    <nav class="product-nav" aria-label="应用导航" data-zh-aria-label="应用导航" data-en-aria-label="Application navigation">
+      <a href="/manage/" data-zh="节点管理" data-en="Management">节点管理</a>
+      <span id="connection-status" class="badge" data-state="idle" role="status" data-zh="未连接" data-en="Disconnected">未连接</span>
+      <button type="button" id="language-switch" class="language-switch" lang="en">English</button>
+    </nav>
+  </div></header>
+  <main class="wrap">
+    <div class="page-heading"><h1 data-zh="实时监控" data-en="Live monitor">实时监控</h1><button type="button" class="secondary" id="refresh" disabled data-zh="刷新节点" data-en="Refresh nodes">刷新节点</button></div>
+    <div class="layout">
+      <aside class="sidebar panel">
+        <section>
+          <h2 data-zh="连接云端" data-en="Connection">连接云端</h2>
+          <form id="auth-form">
+            <label for="api-key" data-zh="访问密钥" data-en="API key">访问密钥</label>
+            <input id="api-key" type="password" autocomplete="off" spellcheck="false" required placeholder="输入授权密钥" data-zh-placeholder="输入授权密钥" data-en-placeholder="Enter an authorized API key">
+            <button type="submit" id="connect" class="primary" data-zh="连接云平台" data-en="Connect to cloud">连接云平台</button>
+            <button type="button" id="disconnect" class="secondary" hidden data-zh="断开连接" data-en="Disconnect">断开连接</button>
+          </form>
+          <p id="auth-message" class="note" role="status" data-zh="请使用具有测点读取权限的密钥。" data-en="Use a key with permission to read points.">请使用具有测点读取权限的密钥。</p>
+        </section>
+        <section>
+          <h2 data-zh="数据来源" data-en="Data source">数据来源</h2>
+          <form id="source-form">
+            <label for="node-select" data-zh="边缘节点" data-en="Edge node">边缘节点</label>
+            <select id="node-select" disabled><option value="" data-zh="请先连接" data-en="Connect first">请先连接</option></select>
+            <p class="note node-info" id="node-info"></p>
+            <label for="point-select" data-zh="监控测点" data-en="Monitoring point">监控测点</label>
+            <select id="point-select" disabled><option value="" data-zh="等待选择节点" data-en="Select a node first">等待选择节点</option></select>
+            <div id="manual" hidden>
+              <label for="device-id" data-zh="设备编号" data-en="Device ID">设备编号</label>
+              <input id="device-id" inputmode="numeric" pattern="[0-9]{1,20}" placeholder="例如 101" data-zh-placeholder="例如 101" data-en-placeholder="e.g. 101" maxlength="20">
+              <label for="point-id" data-zh="测点编号" data-en="Point ID">测点编号</label>
+              <input id="point-id" inputmode="numeric" pattern="[0-9]{1,20}" placeholder="例如 1001" data-zh-placeholder="例如 1001" data-en-placeholder="e.g. 1001" maxlength="20">
+            </div>
+            <button id="subscribe" type="submit" class="secondary" disabled data-zh="订阅测点" data-en="Subscribe to point">订阅测点</button>
+          </form>
+        </section>
+      </aside>
+      <div class="workspace">
+        <section class="panel trends">
+          <div class="section-heading"><div><h2 data-zh="测点趋势" data-en="Point trend">测点趋势</h2><p class="note" id="point-name">等待选择数据来源</p></div><span class="badge" id="live-status" data-state="idle" role="status" data-zh="未订阅" data-en="Not subscribed">未订阅</span></div>
+          <div class="metrics">
+            <div><span class="caption" data-zh="最新读数" data-en="Latest reading">最新读数</span><div class="reading"><strong id="latest-value">—</strong><span id="unit"></span></div></div>
+            <div><span class="caption" data-zh="数据质量" data-en="Data quality">数据质量</span><strong id="quality">—</strong></div>
+            <div><span class="caption" data-zh="采集时间" data-en="Observed at">采集时间</span><strong id="observed">—</strong></div>
+          </div>
+          <div class="chart"><svg id="trend" viewBox="0 0 760 210" role="img" aria-label="按采集时间排列的数值曲线" data-zh-aria-label="按采集时间排列的数值曲线" data-en-aria-label="Numeric readings by observation time"></svg><p id="chart-empty" class="chart-empty">连接节点后可查看测点趋势</p></div>
+          <div class="chart-footer"><span><i></i> <span data-zh="有效数值 · 正常质量" data-en="Valid numeric readings · Normal quality">有效数值 · 正常质量</span></span><span data-zh="本地时间" data-en="Local time">本地时间</span></div>
+          <p class="notice" id="stream-message" role="status" hidden></p>
+        </section>
+        <details class="panel command-panel" id="command-panel">
+          <summary data-zh="测点指令" data-en="Point commands">测点指令</summary>
+          <p class="note" id="command-target" data-zh="选择测点后查看指令。" data-en="Select a point to view commands.">选择测点后查看指令。</p>
+          <p id="command-access" class="note" role="status"></p>
+          <form id="command-form" hidden>
+            <div class="command-inputs">
+              <label><span class="field-label" data-zh="值类型" data-en="Value type">值类型</span>
+                <select id="command-type"><option value="number" data-zh="数值" data-en="Number">数值</option><option value="boolean" data-zh="开关" data-en="Boolean">开关</option><option value="text" data-zh="文本" data-en="Text">文本</option></select>
+              </label>
+              <label id="command-value-field"><span class="field-label" data-zh="写入值" data-en="Write value">写入值</span>
+                <input id="command-value" type="text" autocomplete="off" maxlength="1024">
+              </label>
+              <label id="command-boolean-field" hidden><span class="field-label" data-zh="开关值" data-en="Boolean value">开关值</span>
+                <select id="command-boolean"><option value="" data-zh="选择开关值" data-en="Select value">选择开关值</option><option value="true" data-zh="开" data-en="True">开</option><option value="false" data-zh="关" data-en="False">关</option></select>
+              </label>
+              <button id="send-command" class="primary" type="submit" data-zh="发送指令" data-en="Send command">发送指令</button>
+            </div>
+          </form>
+          <p role="status" id="command-receipt" class="note"></p>
+          <button type="button" id="retry-command" class="secondary" hidden data-zh="用原指令编号重新提交" data-en="Retry with the original command ID">用原指令编号重新提交</button>
+          <div class="table-scroll" id="command-table" hidden><table>
+            <thead><tr><th scope="col" data-zh="创建时间 / 指令编号" data-en="Created at / Command ID">创建时间 / 指令编号</th><th scope="col" data-zh="请求值" data-en="Requested value">请求值</th><th scope="col" data-zh="状态" data-en="Status">状态</th><th scope="col" data-zh="读回值 / 执行结果" data-en="Readback / Result">读回值 / 执行结果</th></tr></thead>
+            <tbody id="command-body"></tbody>
+          </table></div>
+        </details>
+        <section class="panel records" aria-labelledby="alarm-title">
+          <div class="section-heading"><div><h2 id="alarm-title" data-zh="阈值告警" data-en="Threshold alarms">阈值告警</h2><p id="alarm-rule" class="note"></p></div><span id="alarm-status" class="badge" data-state="idle" role="status" data-zh="未选测点" data-en="No point selected">未选测点</span></div>
+          <div class="table-scroll" id="alarm-table" hidden><table>
+            <thead><tr><th scope="col" data-zh="状态" data-en="Status">状态</th><th scope="col" data-zh="触发读数 / 时间" data-en="Trigger value / Time">触发读数 / 时间</th><th scope="col" data-zh="恢复读数 / 时间" data-en="Recovery value / Time">恢复读数 / 时间</th><th scope="col" data-zh="当时阈值：触发 / 恢复" data-en="Recorded thresholds: trigger / recovery">当时阈值：触发 / 恢复</th></tr></thead>
+            <tbody id="alarm-body"></tbody>
+          </table></div>
+          <p id="alarm-list-summary" class="alarm-summary" data-zh="选择测点后查看告警记录。" data-en="Select a point to view alarm history.">选择测点后查看告警记录。</p>
+        </section>
+        <section class="panel records">
+          <div class="section-heading"><h2 data-zh="最近读数" data-en="Recent readings">最近读数</h2><span id="count">0 条</span></div>
+          <div class="table-scroll"><table><thead><tr><th scope="col" data-zh="采集时间" data-en="Observed at">采集时间</th><th scope="col" data-zh="读数" data-en="Reading">读数</th><th scope="col" data-zh="质量" data-en="Quality">质量</th><th scope="col" data-zh="事件编号" data-en="Event ID">事件编号</th></tr></thead><tbody id="history-body"></tbody></table></div>
+          <p class="empty-records" id="records-empty" data-zh="暂无读数" data-en="No readings yet">暂无读数</p>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

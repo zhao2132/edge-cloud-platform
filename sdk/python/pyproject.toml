@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "edge-node-cloud-sdk"
+version = "0.4.0"
+description = "Synchronous consumer client for Edge Node Cloud protocol v1"
+requires-python = ">=3.11"
+dependencies = ["websockets==17.4"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

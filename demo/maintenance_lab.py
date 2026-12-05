@@ -1,0 +1,65 @@
+"""Run the synthetic pump data pipeline in an isolated local cloud."""
+
+import argparse
+from pathlib import Path
+import secrets
+import sys
+import tempfile
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "sdk/python/src"))
+
+from run import cloud, request
+from analytics.archive import archive_point
+from analytics.clean import clean_archive, load_profile
+from analytics.replay import replay_dataset
+from edge_node_cloud import CloudClient
+from simulator.node import NodeClient
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", type=Path, default=REPO / "analytics/data/pump-42.jsonl")
+    parser.add_argument("--profile", type=Path, default=REPO / "analytics/profiles/pump-synthetic.json")
+    parser.add_argument("--output-dir", required=True, type=Path, help="new directory for the two independent databases")
+    args = parser.parse_args()
+    if not args.dataset.is_file():
+        parser.error("Generate the dataset first with python -m analytics.dataset.")
+    try:
+        _, _, points = load_profile(args.profile)
+        args.output_dir.mkdir(parents=True, exist_ok=False)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    archive = args.output_dir / "raw.sqlite3"
+    clean = args.output_dir / "clean.sqlite3"
+    admin = secrets.token_urlsafe(40)
+    with tempfile.TemporaryDirectory(prefix="maintenance-lab-") as scratch:
+        with cloud(Path(scratch), 0, admin) as port:
+            url = f"http://127.0.0.1:{port}"
+            node = request(port, "/api/nodes", admin, {"name": "Synthetic maintenance dataset"})
+            node_id = node["node_id"]
+            count = replay_dataset(NodeClient(url, node_id, node["node_token"]), args.dataset)
+            print(f"Uploaded {count} telemetry rows", flush=True)
+            key = request(port, "/api/api-keys", admin, {
+                "name": "Maintenance archive", "role": "viewer", "grants": [
+                    {"node_id": node_id, "collector_id": "101", "tag_id": point_id}
+                    for point_id in points
+                ],
+            })["api_key"]
+            client = CloudClient(url, key)
+            for point_id in points:
+                result = archive_point(client, url, archive, node_id, "101", point_id, limit=1000)
+                print(f"Archived point 101/{point_id}: {result.inserted} rows", flush=True)
+        report = clean_archive(archive, clean, node_id, args.profile)
+    print(f"Cleaning run {report.run_id}")
+    for point in report.points:
+        print(f"Point {point.point_id}: raw={point.raw_count}, usable={point.clean_count}, "
+              f"expected={point.expected_count}, missing={point.missing_count}")
+        print("  " + ", ".join(f"{reason}={count}" for reason, count in sorted(point.reason_counts.items())))
+    print(f"Raw archive: {archive.resolve()}")
+    print(f"Clean data: {clean.resolve()}")
+
+
+if __name__ == "__main__":
+    main()

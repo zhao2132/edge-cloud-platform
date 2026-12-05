@@ -1,0 +1,5 @@
+-r requirements.txt
+# Optional BlueBird adapter dependency is provided separately by its owner.
+# Install a distribution you are authorized to use, e.g.
+# python -m pip install /path/to/authorized-bluebird-sdk
+# The SDK must expose the bluebird_sdk Python module. It is not vendored here.
