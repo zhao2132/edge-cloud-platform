@@ -101,3 +101,41 @@ cloud/.venv/bin/python demo/maintenance_lab.py \
 输出目录必须尚不存在，完成后保留 `raw.sqlite3` 和 `clean.sqlite3`，并打印清洗统计。不需要运行中的云服务器即可读取输出库。生成的场景标签留在 JSONL 文件，清洗仅使用遥测和配置。
 
 The cleaner processes an explicit observation window from a read-only archive, with configurable units, numeric bounds and cadence. Rejected samples retain provenance, delayed valid measurements are sorted in observation order, and absent timestamps are reported as gaps. Each atomic run can be queried by its run ID for downstream analysis.
+
+## 趋势分析 · Trend analysis
+
+完成清洗后，独立分析程序以只读方式读取某次清洗运行，输出单独的 SQLite 数据库。默认示例规则 `profiles/pump-trend.json` 对应之前的 720 分钟合成泵站数据。已知正常期的前三小时作为校准区间；从第三小时开始，每隔五分钟评价一个完整的过去 60 分钟窗口。所有窗口按采集时间计算，边界为左闭右开，并且只访问窗口完成时之前的测点数据。
+
+每个窗口记录均值（Moving Mean）、线性回归斜率（Linear Regression Slope，单位为每小时的变化量）、与基线的方向性偏差（Directional Deviation）、有效采样覆盖率（Coverage）及连续满足条件的次数。例如温度、振动升高以及流量下降分别使用独立规则。连续三个窗口同时满足方向、斜率与偏差阈值后生成趋势告警。随后即使变化减缓，持续偏离基线也会保留已确认告警。降回偏差阈值以下或有效覆盖率不足会退出该连续状态，覆盖不足单独标记并重新积累证据。
+
+| 状态 | 含义 |
+| --- | --- |
+| `NORMAL` | 当前有效窗口未达到趋势或偏差条件 |
+| `WATCH` | 已达到部分条件，尚缺连续确认 |
+| `TREND_ALERT` | 已确认持续趋势，或已确认趋势后的偏差仍持续 |
+| `INSUFFICIENT_DATA` | 基线或窗口的有效数据不足，无法给出可靠的趋势判断 |
+
+运行：
+
+```sh
+cloud/.venv/bin/python -m analytics.analyze \
+  --clean-db analytics/data/clean-42/clean.sqlite3 \
+  --profile analytics/profiles/pump-trend.json \
+  --output analytics/data/clean-42/trends.sqlite3
+```
+
+如果清洗库包含多次运行，使用 `--run <清洗运行UUID>` 明确选中一次。结果可按分析运行 UUID 查询 `analysis_runs`、`trend_points` 和 `trend_results`。这些表保存来源及策略、基线统计、窗口证据和解释原因。原始归档和清洗结果保持可追溯。
+
+也可以从合成数据文件一次运行完整链路，保存原始、清洗和趋势分析三份数据库：
+
+```sh
+cloud/.venv/bin/python demo/maintenance_lab.py \
+  --dataset analytics/data/pump-42.jsonl \
+  --profile analytics/profiles/pump-synthetic.json \
+  --trend-profile analytics/profiles/pump-trend.json \
+  --output-dir analytics/data/trend-lab-42
+```
+
+默认规则评价 97 个窗口／测点。固定规则在三个独立随机种子（42、7、1234）上进行回归测试，使用生成标签作为测试对照；标签不进入分析器。这是模拟场景内的检测结果。
+
+The detector uses a historical baseline and causal, observation-time windows. Directional slope and deviation thresholds, coverage, cadence and consecutive-window requirements are configurable. The pump policy is calibrated for the synthetic scenario. Treat `TREND_ALERT` as evidence for investigation; estimating a real device's remaining life or failure probability requires labeled operational data.

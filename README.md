@@ -1,5 +1,7 @@
 # Edge Cloud Platform
 
+[English](README.md) | [简体中文](README.zh-CN.md)
+
 A faculty-mentored industrial IoT project that connects edge devices to a common cloud API, supports authorized device control, and provides a reproducible data pipeline for maintenance analytics.
 
 **Python · FastAPI · SQLite · WebSocket · TypeScript · JavaScript**
@@ -17,6 +19,8 @@ flowchart LR
     C -->|"Paged telemetry history"| A["Independent archive"]
     A --> D["Data cleaning"]
     D --> F[("Clean samples and diagnostics")]
+    F --> T["Independent trend analysis"]
+    T --> R[("Trend evidence and alerts")]
 ```
 
 ## Implemented capabilities
@@ -26,6 +30,7 @@ flowchart LR
 - **Consumer access:** live WebSocket subscriptions, history pagination with observation-time filters and stable cursors, Python and TypeScript SDKs, and revocable API keys restricted to nodes and points.
 - **Web management:** Chinese/English language switching, live telemetry trends, configurable threshold alarms, role-based accounts, API key administration, and command review.
 - **Data engineering:** deterministic synthetic pump telemetry, incremental archiving through the public SDK, configurable cleaning policies, and traceable cleaned samples, quality diagnostics, duplicate detection, and missing intervals.
+- **Independent trend analysis:** observation-time sliding windows, historical baselines, configurable directional slope and deviation rules, minimum coverage, consecutive-window confirmation, and persisted, traceable analysis evidence for maintenance investigation. The analyzer reads a cleaning run without requiring a running cloud server.
 
 The pump and bicycle simulators share the cloud protocol and storage while maintaining distinct node identities and units. The platform is a local, working prototype with simulated measurements and control targets.
 
@@ -69,6 +74,35 @@ cloud/.venv/bin/python demo/maintenance_lab.py \
 
 The output directory must be new. It contains `raw.sqlite3` and `clean.sqlite3`. The default synthetic scenario generates **2,157 records**, with **2,112 retained** after configurable quality, duplicate and range checks. Valid late samples are reordered and missing sample times are recorded. Synthetic scenario labels remain in the generated file for evaluation. Every cleaned sample retains its source event identifier.
 
+## Reproducible maintenance trend analysis
+
+Run the independent analyzer on the cleaned data:
+
+```bash
+cloud/.venv/bin/python -m analytics.analyze \
+  --clean-db analytics/data/clean-42/clean.sqlite3 \
+  --profile analytics/profiles/pump-trend.json \
+  --output analytics/data/clean-42/trends.sqlite3
+```
+
+The default policy uses the first three hours for baseline calibration, followed by complete 60-minute windows every five minutes. The analyzer uses only measurements observed before each window ends. It records the window mean, actual observation-time regression slope per hour, directional deviation from the baseline, coverage, confirmation count and an explanation for the status (`NORMAL`, `WATCH`, `TREND_ALERT`, or `INSUFFICIENT_DATA`). A trend is confirmed when three consecutive windows satisfy the configured directional slope and deviation thresholds. A minimum of 80% valid sampling coverage is required.
+
+For the 12-hour example, the default policy produces **97 windows per point and 291 results** across the three points. The seed-42 synthetic degradation begins at 04:48 UTC. The first confirmed trend alerts occur at 06:00 UTC for temperature and vibration and 06:10 UTC for flow. Regression tests with fixed seeds 42, 7 and 1234 verify detection during synthetic degradation and no confirmed trend alerts in the evaluated fully normal windows. The synthetic labels are test-only and are never supplied to the analyzer.
+
+Alternatively, replay, archive, clean and analyze in one command using the generated dataset:
+
+```bash
+cloud/.venv/bin/python demo/maintenance_lab.py \
+  --dataset analytics/data/pump-42.jsonl \
+  --profile analytics/profiles/pump-synthetic.json \
+  --trend-profile analytics/profiles/pump-trend.json \
+  --output-dir analytics/data/trend-lab-42
+```
+
+Use a new output directory. It retains `raw.sqlite3`, `clean.sqlite3` and `trends.sqlite3`. Analysis runs preserve source identifiers, configuration and window evidence for audit. Use `--run <cleaning-run-UUID>` with the analyzer if the cleaning database contains multiple runs.
+
+This experiment demonstrates reproducible trend detection on simulated data. A confirmed trend is a signal for investigation, not a validated forecast of real equipment failure or remaining useful life.
+
 ## Source layout
 
 | Directory | Responsibility |
@@ -78,7 +112,7 @@ The output directory must be new. It contains `raw.sqlite3` and `clean.sqlite3`.
 | `apps/monitor` | Bilingual monitoring and management pages |
 | `sdk` | Python and TypeScript consumer SDKs and interoperability tests |
 | `simulator` | Independent pump and bicycle edge implementations |
-| `analytics` | Synthetic data, archive and cleaning programs |
+| `analytics` | Synthetic data, archive, cleaning and independent trend analysis programs |
 | `consumers` | Independent alarm consumer |
 | `demo` | Local launchers and end-to-end integration tests |
 
@@ -101,8 +135,8 @@ GitHub Actions runs the same standalone tests. The BlueBird bridge and command w
 - [Version 1.0 protocol specification](docs/protocol-v1.md)
 - [Python and TypeScript SDK usage](sdk/README.md)
 - [Demo configuration and scenarios](demo/README.md)
-- [Data archive and cleaning pipeline](analytics/README.md)
+- [Data archive, cleaning and trend analysis pipeline](analytics/README.md)
 
 The project originated from a faculty-provided industrial edge data-acquisition system. The optional adapter uses its separately supplied BlueBird runtime and SDK. The public repository contains the independently developed cloud platform, adapter, SDKs, simulators and analytics code.
 
-Next milestones: observation-time trend and anomaly analysis, a maintenance analytics dashboard, larger concurrent ingestion benchmarks, and deployment packaging. Current maintenance data is synthetic; failure forecasting and production-scale evaluation are future work.
+Next milestones: interpretable equipment health scoring, an independent bilingual maintenance analytics dashboard, larger concurrent ingestion benchmarks, and deployment packaging. Current maintenance data is synthetic. Failure forecasting and production-scale evaluation are future work.

@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import secrets
+import sqlite3
 import sys
 import tempfile
 
@@ -11,6 +12,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "sdk/python/src"))
 
 from run import cloud, request
+from analytics.analyze import analyze_archive, load_profile as load_trend_profile
 from analytics.archive import archive_point
 from analytics.clean import clean_archive, load_profile
 from analytics.replay import replay_dataset
@@ -22,12 +24,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, default=REPO / "analytics/data/pump-42.jsonl")
     parser.add_argument("--profile", type=Path, default=REPO / "analytics/profiles/pump-synthetic.json")
-    parser.add_argument("--output-dir", required=True, type=Path, help="new directory for the two independent databases")
+    parser.add_argument("--trend-profile", type=Path, help="optional JSON policy for trend analysis after cleaning")
+    parser.add_argument("--output-dir", required=True, type=Path, help="new directory for archive, cleaning and optional trend databases")
     args = parser.parse_args()
     if not args.dataset.is_file():
         parser.error("Generate the dataset first with python -m analytics.dataset.")
     try:
         _, _, points = load_profile(args.profile)
+        if args.trend_profile is not None:
+            load_trend_profile(args.trend_profile)
         args.output_dir.mkdir(parents=True, exist_ok=False)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
@@ -59,6 +64,18 @@ def main():
         print("  " + ", ".join(f"{reason}={count}" for reason, count in sorted(point.reason_counts.items())))
     print(f"Raw archive: {archive.resolve()}")
     print(f"Clean data: {clean.resolve()}")
+    if args.trend_profile is not None:
+        trends = args.output_dir / "trends.sqlite3"
+        try:
+            analysis = analyze_archive(clean, trends, args.trend_profile, cleaning_run_id=report.run_id)
+        except (ValueError, OSError, sqlite3.Error) as exc:
+            parser.exit(1, f"Trend analysis failed: {exc}\n")
+        print(f"Trend analysis run {analysis.run_id}")
+        for point in analysis.points:
+            counts = ", ".join(f"{status}={count}" for status, count in point.status_counts.items())
+            print(f"Point {point.point_id}: {counts}")
+            print(f"  First confirmed alert (UTC): {point.first_alert_before or 'none'}")
+        print(f"Trend analysis: {trends.resolve()}")
 
 
 if __name__ == "__main__":

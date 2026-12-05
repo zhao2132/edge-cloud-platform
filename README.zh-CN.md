@@ -1,0 +1,142 @@
+# 边缘云管理平台（Edge Cloud Platform）
+
+[English](README.md) | [简体中文](README.zh-CN.md)
+
+这是一个由老师指导的工业物联网（Industrial IoT）项目。它通过统一的云端 API 接入不同边缘设备，支持经过授权的设备控制，并提供可复现的维护分析数据处理流程。
+
+**Python · FastAPI · SQLite · WebSocket · TypeScript · JavaScript**
+
+## 系统架构
+
+```mermaid
+flowchart LR
+    I["工业泵站模拟器"] <-->|"v1 遥测上报 / 指令"| C["FastAPI 云平台"]
+    B["共享单车网关模拟器"] -->|"v1 遥测上报"| C
+    E["BlueBird 边缘运行程序"] <-->|"可选 SDK 适配器"| C
+    C <--> S[("SQLite")]
+    C <-->|"REST / WebSocket"| M["双语监控与管理界面"]
+    C <-->|"Python / TypeScript SDK"| X["外部消费系统"]
+    C -->|"分页历史遥测"| A["独立数据归档"]
+    A --> D["数据清洗"]
+    D --> F[("清洗样本与诊断记录")]
+    F --> T["独立趋势分析"]
+    T --> R[("趋势证据与告警")]
+```
+
+## 已实现功能
+
+- **设备接入（Device Integration）：** 节点身份注册、经过鉴权的遥测数据上报、基于心跳的在线状态判断、版本化接入协议，以及独立的工业泵站网关和共享单车网关。
+- **设备控制（Device Control）：** 限定授权范围的写入指令、唯一指令编号、边缘端持久化执行回执、读回验证，以及由管理员审核执行结果未知的指令。
+- **消费系统接入（Consumer Access）：** WebSocket 实时订阅、支持观测时间过滤和稳定游标的历史数据分页、Python 与 TypeScript SDK，以及可撤销、限定节点和测点范围的 API 密钥。
+- **网页管理（Web Management）：** 中英文切换、实时遥测趋势、可配置阈值告警、角色账户、API 密钥管理及指令审核。
+- **数据工程（Data Engineering）：** 可复现的合成泵站遥测数据、通过公开 SDK 进行增量归档、可配置清洗规则，以及可追溯的清洗样本、质量诊断、重复数据识别和缺失时间区间记录。
+- **独立趋势分析（Trend Analysis）：** 按观测时间计算滑动窗口、历史基线、可配置的方向性斜率和偏差规则、最小覆盖率、连续窗口确认，以及为设备维护调查保留可追溯的分析证据。分析程序可直接读取某次清洗结果，无需云服务持续运行。
+
+泵站和共享单车模拟器复用相同的云端协议与存储机制，同时保持不同的节点身份和测点单位。目前平台是一个可在本地运行的原型，测量数据和控制目标均为模拟对象。
+
+## 本地运行
+
+环境要求：Python 3.11 及以上（持续集成使用 3.12）、Node.js 22.12 及以上，以及 npm。演示环境使用临时本地数据库和自动生成的凭据。
+
+```bash
+git clone https://github.com/zhao2132/edge-cloud-platform.git
+cd edge-cloud-platform
+
+python3 -m venv cloud/.venv
+cloud/.venv/bin/python -m pip install -r cloud/requirements.txt
+npm --prefix sdk/typescript ci
+npm --prefix sdk/typescript run build
+
+cloud/.venv/bin/python demo/run.py --management --bike --port 18080
+```
+
+1. 打开终端打印的监控看板和管理界面地址。需要英文界面时选择 **English**。
+2. 使用程序生成的观察者 API 密钥，查看泵站温度、振动及共享单车电池、停放状态的遥测数据。
+3. 使用生成的管理员凭据登录管理界面，创建一个对**模拟泵站温度测点** `101/1001` 具有写权限的操作员 API 密钥。
+4. 使用此密钥连接监控看板，选中泵站温度测点，打开**测点指令（Point commands）**，发送数值 `31`。观察读回结果与原指令一致、阈值告警生效；再发送 `25`，观察告警恢复。
+5. 在管理界面撤销操作员密钥，观察已连接的消费端失去访问权限。
+
+如果要体验指令审核流程，在启动演示时添加 `--example-unknown`。这会在隔离的模拟泵站中生成一条故意未确认的回执。管理员可以审核原有执行结果，记录人工确认和备注，并解除该测点对后续指令的暂停。
+
+按 Ctrl+C 停止演示。每次启动都会重新创建临时数据和凭据。
+
+## 可复现的数据工程实验
+
+生成 720 个按照每分钟一次采样的合成泵站数据时刻，包含温度、振动、流量及故意注入的数据质量问题。随后将数据导入隔离的云平台，通过消费端 SDK 归档三个测点的数据，并运行独立清洗程序。
+
+```bash
+cloud/.venv/bin/python -m analytics.dataset \
+  --output analytics/data/pump-42.jsonl --seed 42 --samples 720
+
+cloud/.venv/bin/python demo/maintenance_lab.py \
+  --output-dir analytics/data/clean-42
+```
+
+输出目录必须尚不存在。其中包含 `raw.sqlite3` 和 `clean.sqlite3` 两个数据库。默认合成场景生成 **2,157 条记录**，经过可配置的数据质量、重复和数值范围检查后，**保留 2,112 条记录**。有效的迟到数据按时间重新排序，缺失采样时刻也会被记录。用于评估的模拟场景标签保留在原始生成文件中。每条清洗样本都保留对应的源事件标识。
+
+## 可复现的设备维护趋势分析
+
+对已清洗的数据运行独立分析程序：
+
+```bash
+cloud/.venv/bin/python -m analytics.analyze \
+  --clean-db analytics/data/clean-42/clean.sqlite3 \
+  --profile analytics/profiles/pump-trend.json \
+  --output analytics/data/clean-42/trends.sqlite3
+```
+
+默认规则使用前三小时的数据建立基线（Baseline），随后每隔五分钟评估一个完整的过去 60 分钟窗口。分析时只使用对应窗口结束前已观测到的数据。每个窗口记录均值、根据实际观测时间计算的每小时回归斜率、相对基线的方向性偏差、覆盖率、连续确认次数及状态判定原因（`NORMAL` 正常、`WATCH` 观察、`TREND_ALERT` 趋势告警、`INSUFFICIENT_DATA` 数据不足）。当连续三个窗口同时满足配置的方向性斜率及偏差阈值时，确认趋势告警。有效采样覆盖率必须达到 80%。
+
+对于该 12 小时场景，默认规则为每个测点产生 **97 个窗口，三个测点共 291 条结果**。随机种子 42 的模拟恶化阶段从 UTC 04:48 开始，温度和振动测点在 UTC 06:00 首次确认趋势告警，流量测点在 UTC 06:10 首次确认趋势告警。使用固定随机种子 42、7 和 1234 的回归测试验证了在模拟恶化阶段能够检测到趋势，并且在评估的完全正常时间窗口内没有确认趋势告警。模拟标签仅用于测试对照，从未作为分析程序的输入。
+
+也可以直接使用生成的数据集，通过一条命令完成导入、归档、清洗、分析全流程：
+
+```bash
+cloud/.venv/bin/python demo/maintenance_lab.py \
+  --dataset analytics/data/pump-42.jsonl \
+  --profile analytics/profiles/pump-synthetic.json \
+  --trend-profile analytics/profiles/pump-trend.json \
+  --output-dir analytics/data/trend-lab-42
+```
+
+使用尚不存在的输出目录，最终保留 `raw.sqlite3`、`clean.sqlite3` 和 `trends.sqlite3` 三份数据库。每次分析保留来源标识、配置和窗口证据，方便审核追溯。如果清洗数据库含有多次清洗运行，可在分析命令中通过 `--run <清洗运行UUID>` 指定其中一次。
+
+该实验展示了在模拟数据上可复现的趋势检测能力。确认趋势告警意味着应当调查设备状态，不代表已经能够准确预测真实设备的故障时间或剩余使用寿命。
+
+## 项目目录
+
+| 目录 | 职责 |
+| --- | --- |
+| `cloud/app` | REST API、WebSocket 数据推送、鉴权、持久化、告警和指令 |
+| `cloud/bridge` | 可选的 BlueBird 协议适配器 |
+| `apps/monitor` | 双语监控和管理页面 |
+| `sdk` | Python 与 TypeScript 消费端 SDK 及互操作性测试 |
+| `simulator` | 独立的泵站和共享单车边缘端实现 |
+| `analytics` | 合成数据、归档、清洗和独立趋势分析程序 |
+| `consumers` | 独立告警消费程序 |
+| `demo` | 本地启动器和端到端集成测试 |
+
+## 测试验证
+
+安装开发依赖并构建浏览器 SDK，然后运行测试：
+
+```bash
+cloud/.venv/bin/python -m pip install -r cloud/requirements-dev.txt
+npm --prefix sdk/typescript ci
+npm --prefix sdk/typescript test
+PYTHONPATH=.:cloud:sdk/python/src cloud/.venv/bin/python -m pytest -q -rs \
+  cloud/tests sdk/python/tests sdk/tests simulator/tests demo/tests analytics/tests
+```
+
+GitHub Actions 运行相同的独立测试。BlueBird 适配器与指令执行程序的测试需要另外授权提供的 BlueBird SDK，缺少时会跳过。模拟器、云平台、SDK 互操作及数据处理流程测试均使用隔离资源。
+
+## 协议与项目状态
+
+- [1.0 版通信协议说明](docs/protocol-v1.md)
+- [Python 与 TypeScript SDK 使用说明](sdk/README.md)
+- [演示配置与场景](demo/README.md)
+- [数据归档、清洗和趋势分析流程](analytics/README.md)
+
+项目源自老师提供的工业边缘数采系统。可选适配器使用其另行提供的 BlueBird 运行程序和 SDK。公开仓库包含自主开发的云平台、适配器、SDK、模拟器及数据分析代码。
+
+下一阶段计划包括：可解释的设备健康评分、独立的双语设备维护分析看板、更大规模的并发数据接入性能测试及部署打包。目前维护分析使用合成数据，真实故障预测与生产级规模验证仍是后续工作。

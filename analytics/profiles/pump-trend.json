@@ -1,0 +1,38 @@
+{
+  "baseline_start": "2026-01-01T00:00:00Z",
+  "baseline_before": "2026-01-01T03:00:00Z",
+  "evaluation_start": "2026-01-01T03:00:00Z",
+  "evaluation_before": "2026-01-01T12:00:00Z",
+  "window_seconds": 3600,
+  "step_seconds": 300,
+  "min_coverage_ratio": 0.8,
+  "points": [
+    {
+      "point_id": "1001",
+      "unit": "°C",
+      "cadence_seconds": 60,
+      "direction": "increase",
+      "min_slope_per_hour": 1.2,
+      "min_deviation": 1.8,
+      "consecutive_windows": 3
+    },
+    {
+      "point_id": "1002",
+      "unit": "mm/s",
+      "cadence_seconds": 60,
+      "direction": "increase",
+      "min_slope_per_hour": 0.3,
+      "min_deviation": 0.5,
+      "consecutive_windows": 3
+    },
+    {
+      "point_id": "1003",
+      "unit": "L/min",
+      "cadence_seconds": 60,
+      "direction": "decrease",
+      "min_slope_per_hour": 2.5,
+      "min_deviation": 4.0,
+      "consecutive_windows": 3
+    }
+  ]
+}
