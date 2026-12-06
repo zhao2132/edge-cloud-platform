@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-A faculty-mentored industrial IoT project that connects edge devices to a common cloud API, supports authorized device control, and provides a reproducible data pipeline for maintenance analytics.
+A protocol-driven industrial IoT platform built with FastAPI and SQLite that connects diverse edge devices through a common cloud API, supports authorized device control, and provides a reproducible data pipeline for maintenance analytics.
 
 **Python · FastAPI · SQLite · WebSocket · TypeScript · JavaScript**
 
@@ -137,6 +137,6 @@ GitHub Actions runs the same standalone tests. The BlueBird bridge and command w
 - [Demo configuration and scenarios](demo/README.md)
 - [Data archive, cleaning and trend analysis pipeline](analytics/README.md)
 
-The project originated from a faculty-provided industrial edge data-acquisition system. The optional adapter uses its separately supplied BlueBird runtime and SDK. The public repository contains the independently developed cloud platform, adapter, SDKs, simulators and analytics code.
+The versioned edge-cloud protocol supports independent edge implementations. An optional adapter integrates with the separately supplied BlueBird edge runtime and SDK. This repository contains the independently developed cloud platform, adapter, SDKs, simulators and analytics code.
 
 Next milestones: interpretable equipment health scoring, an independent bilingual maintenance analytics dashboard, larger concurrent ingestion benchmarks, and deployment packaging. Current maintenance data is synthetic. Failure forecasting and production-scale evaluation are future work.
