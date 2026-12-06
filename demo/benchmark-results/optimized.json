@@ -1,0 +1,296 @@
+{
+  "report_version": 1,
+  "started_at": "2026-12-06T09:36:42.861979+00:00",
+  "environment": {
+    "os": "Linux",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "architecture": "x86_64",
+    "logical_cpus": 16,
+    "python": "3.12.3",
+    "sqlite": "3.45.1",
+    "fastapi": "0.162.4",
+    "uvicorn": "0.54.0"
+  },
+  "configuration": {
+    "node_counts": [
+      1,
+      8,
+      32,
+      64
+    ],
+    "samples_per_node": 150,
+    "history_page_size": 50,
+    "transport": "loopback HTTP/1.1",
+    "server": "one uvicorn server thread in the benchmark process, SQLite WAL",
+    "ingestion_writer": "bounded FIFO group commit",
+    "client": "one concurrent worker and persistent connection per virtual node",
+    "automatic_retries": false
+  },
+  "passed": true,
+  "scenarios": [
+    {
+      "nodes": 1,
+      "samples_per_node": 150,
+      "expected": 150,
+      "passed": true,
+      "ingestion": {
+        "attempted": 150,
+        "acknowledged": 150,
+        "errors": {},
+        "elapsed_seconds": 7.842893187000001,
+        "latency_ms": {
+          "p50": 52.017941999999096,
+          "p95": 55.897951000002166,
+          "p99": 57.8943549999984,
+          "max": 58.50373399999853,
+          "mean": 52.27826930666675
+        },
+        "success_latency_ms": {
+          "p50": 52.017941999999096,
+          "p95": 55.897951000002166,
+          "p99": 57.8943549999984,
+          "max": 58.50373399999853,
+          "mean": 52.27826930666675
+        },
+        "attempts_per_second": 19.125595162845354,
+        "acknowledged_per_second": 19.125595162845354
+      },
+      "storage": {
+        "attempted": 150,
+        "stored": 150,
+        "acknowledged": 150,
+        "unique": 150,
+        "missing": 0,
+        "duplicate": 0,
+        "invalid": 0,
+        "unexpected": 0,
+        "ack_mismatches": 0,
+        "unacknowledged_commits": 0,
+        "database_bytes": 184320,
+        "wal_bytes": 0,
+        "sqlite_quick_check_ok": true,
+        "passed": true
+      },
+      "history": {
+        "expected": 150,
+        "retrieved": 150,
+        "unique": 150,
+        "missing": 0,
+        "duplicate": 0,
+        "invalid": 0,
+        "event_id_duplicates": 0,
+        "ack_mismatches": 0,
+        "pages_attempted": 3,
+        "pages_succeeded": 3,
+        "errors": {},
+        "elapsed_seconds": 0.013590486999994766,
+        "page_latency_ms": {
+          "p50": 4.304820999998071,
+          "p95": 4.9981179999960546,
+          "p99": 4.9981179999960546,
+          "max": 4.9981179999960546,
+          "mean": 4.337986999997175
+        },
+        "passed": true
+      }
+    },
+    {
+      "nodes": 8,
+      "samples_per_node": 150,
+      "expected": 1200,
+      "passed": true,
+      "ingestion": {
+        "attempted": 1200,
+        "acknowledged": 1200,
+        "errors": {},
+        "elapsed_seconds": 8.069716067999998,
+        "latency_ms": {
+          "p50": 52.268456999996715,
+          "p95": 60.08493899999934,
+          "p99": 64.1077340000038,
+          "max": 71.16238800000474,
+          "mean": 53.36893735916669
+        },
+        "success_latency_ms": {
+          "p50": 52.268456999996715,
+          "p95": 60.08493899999934,
+          "p99": 64.1077340000038,
+          "max": 71.16238800000474,
+          "mean": 53.36893735916669
+        },
+        "attempts_per_second": 148.70411671093757,
+        "acknowledged_per_second": 148.70411671093757
+      },
+      "storage": {
+        "attempted": 1200,
+        "stored": 1200,
+        "acknowledged": 1200,
+        "unique": 1200,
+        "missing": 0,
+        "duplicate": 0,
+        "invalid": 0,
+        "unexpected": 0,
+        "ack_mismatches": 0,
+        "unacknowledged_commits": 0,
+        "database_bytes": 446464,
+        "wal_bytes": 0,
+        "sqlite_quick_check_ok": true,
+        "passed": true
+      },
+      "history": {
+        "expected": 1200,
+        "retrieved": 1200,
+        "unique": 1200,
+        "missing": 0,
+        "duplicate": 0,
+        "invalid": 0,
+        "event_id_duplicates": 0,
+        "ack_mismatches": 0,
+        "pages_attempted": 24,
+        "pages_succeeded": 24,
+        "errors": {},
+        "elapsed_seconds": 0.0988282549999937,
+        "page_latency_ms": {
+          "p50": 3.7867179999935274,
+          "p95": 5.093519000006097,
+          "p99": 5.425509000005491,
+          "max": 5.425509000005491,
+          "mean": 3.928689999999513
+        },
+        "passed": true
+      }
+    },
+    {
+      "nodes": 32,
+      "samples_per_node": 150,
+      "expected": 4800,
+      "passed": true,
+      "ingestion": {
+        "attempted": 4800,
+        "acknowledged": 4800,
+        "errors": {},
+        "elapsed_seconds": 13.550120756000005,
+        "latency_ms": {
+          "p50": 89.78362699999565,
+          "p95": 112.19516499999571,
+          "p99": 129.40102400000342,
+          "max": 167.13988000000057,
+          "mean": 88.20855746666668
+        },
+        "success_latency_ms": {
+          "p50": 89.78362699999565,
+          "p95": 112.19516499999571,
+          "p99": 129.40102400000342,
+          "max": 167.13988000000057,
+          "mean": 88.20855746666668
+        },
+        "attempts_per_second": 354.2403854869379,
+        "acknowledged_per_second": 354.2403854869379
+      },
+      "storage": {
+        "attempted": 4800,
+        "stored": 4800,
+        "acknowledged": 4800,
+        "unique": 4800,
+        "missing": 0,
+        "duplicate": 0,
+        "invalid": 0,
+        "unexpected": 0,
+        "ack_mismatches": 0,
+        "unacknowledged_commits": 0,
+        "database_bytes": 1404928,
+        "wal_bytes": 0,
+        "sqlite_quick_check_ok": true,
+        "passed": true
+      },
+      "history": {
+        "expected": 4800,
+        "retrieved": 4800,
+        "unique": 4800,
+        "missing": 0,
+        "duplicate": 0,
+        "invalid": 0,
+        "event_id_duplicates": 0,
+        "ack_mismatches": 0,
+        "pages_attempted": 96,
+        "pages_succeeded": 96,
+        "errors": {},
+        "elapsed_seconds": 0.3778214339999977,
+        "page_latency_ms": {
+          "p50": 3.664070999995772,
+          "p95": 4.6338479999974425,
+          "p99": 6.1099749999939945,
+          "max": 6.1099749999939945,
+          "mean": 3.744331291666588
+        },
+        "passed": true
+      }
+    },
+    {
+      "nodes": 64,
+      "samples_per_node": 150,
+      "expected": 9600,
+      "passed": true,
+      "ingestion": {
+        "attempted": 9600,
+        "acknowledged": 9600,
+        "errors": {},
+        "elapsed_seconds": 21.79080186600001,
+        "latency_ms": {
+          "p50": 143.8779220000015,
+          "p95": 172.4553130000004,
+          "p99": 188.65125499999635,
+          "max": 223.22533099999475,
+          "mean": 144.06800520770832
+        },
+        "success_latency_ms": {
+          "p50": 143.8779220000015,
+          "p95": 172.4553130000004,
+          "p99": 188.65125499999635,
+          "max": 223.22533099999475,
+          "mean": 144.06800520770832
+        },
+        "attempts_per_second": 440.55285615619283,
+        "acknowledged_per_second": 440.55285615619283
+      },
+      "storage": {
+        "attempted": 9600,
+        "stored": 9600,
+        "acknowledged": 9600,
+        "unique": 9600,
+        "missing": 0,
+        "duplicate": 0,
+        "invalid": 0,
+        "unexpected": 0,
+        "ack_mismatches": 0,
+        "unacknowledged_commits": 0,
+        "database_bytes": 2658304,
+        "wal_bytes": 0,
+        "sqlite_quick_check_ok": true,
+        "passed": true
+      },
+      "history": {
+        "expected": 9600,
+        "retrieved": 9600,
+        "unique": 9600,
+        "missing": 0,
+        "duplicate": 0,
+        "invalid": 0,
+        "event_id_duplicates": 0,
+        "ack_mismatches": 0,
+        "pages_attempted": 192,
+        "pages_succeeded": 192,
+        "errors": {},
+        "elapsed_seconds": 0.8689159789999934,
+        "page_latency_ms": {
+          "p50": 4.077283000000875,
+          "p95": 4.973616000000902,
+          "p99": 5.734678999999687,
+          "max": 34.16847100000098,
+          "mean": 4.304086687499782
+        },
+        "passed": true
+      }
+    }
+  ]
+}

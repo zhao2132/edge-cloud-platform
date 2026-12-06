@@ -6,12 +6,21 @@ from pathlib import Path
 from typing import Iterator
 
 
+def open_connection(path: Path) -> sqlite3.Connection:
+    """Open a configured connection owned by its calling thread."""
+    connection = sqlite3.connect(path, timeout=10)
+    try:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+    except BaseException:
+        connection.close()
+        raise
+    return connection
+
+
 @contextmanager
 def connect(path: Path) -> Iterator[sqlite3.Connection]:
-    # Each operation owns its connection / 每次操作使用自己的数据库连接。
-    connection = sqlite3.connect(path, timeout=10)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
+    connection = open_connection(path)
     try:
         with connection:
             yield connection

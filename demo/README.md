@@ -56,3 +56,36 @@ PYTHONPATH=cloud:sdk/python/src cloud/.venv/bin/python -m pytest -q demo/tests
 ```
 
 历史分析场景可使用 `--maintenance-data /path/to/pump.jsonl` 启动一个独立的历史数据节点。数据生成、通过 API 分页读取和独立归档的命令见[数据工程组件](../analytics/README.md)。
+
+## 多节点并发性能测试 · Concurrent ingestion benchmark
+
+在仓库根目录运行以下命令，依次测试 1、8、32 个模拟边缘节点，每个节点上报 150 条遥测记录，随后逐页读取每个节点的完整历史数据。
+
+```bash
+cloud/.venv/bin/python demo/benchmark.py --nodes 1 8 32 --samples-per-node 150 --page-size 50
+```
+
+需要保留结构化测试结果时，增加 `--output /tmp/edge-benchmark.json`。输出文件应尚不存在。如果完整性校验失败，命令返回非零退出码。
+
+每种并发规模单独启动一个仅监听回环地址的临时云服务，使用新的 SQLite 数据库、随机生成的节点身份和独立节点凭据。每个虚拟节点复用自己的 HTTP 连接，任一时刻最多有一个未完成请求。测试结束会关闭服务并清理临时数据库。测试不需要连接已有云服务或实际设备，结构化结果不包含凭据。
+
+报告中的指标：
+
+- **请求吞吐量（Throughput）**：成功收到且核对通过的遥测应答数量除以并发上报阶段的实际耗时，单位为条/秒。
+- **请求延迟（Request latency）**：从客户端发起请求到收到完整应答或发生错误的耗时。p50、p95、p99 为最近秩（nearest rank）百分位数，分别反映典型和长尾延迟。报告区分全部请求和成功请求的延迟。
+- **数据完整性（Data integrity）**：检查 SQLite 中逐节点存储的序列、重复与遗漏、应答编号与落库记录是否一致，并在上报结束后通过历史 API 完整分页读取，核对节点身份、测点及预期序列。
+- **存储与读取（Storage and reads）**：服务退出后记录数据库大小及 WAL 文件大小，并记录上报结束后通过只读 SDK 逐节点顺序分页读取的耗时。
+
+失败或超时的上报不会自动重试，避免掩盖错误或产生重复记录。应答失败与未落库是不同情况，报告会同时核对收到的应答和实际持久化的数据。
+
+Run the command above from the repository root. Each scenario uses an isolated loopback cloud with a fresh SQLite database and independent node credentials. A virtual node uses a persistent HTTP connection with at most one outstanding request. Setup and sequential paginated history verification are excluded from the measured ingestion phase. The benchmark measures acknowledged telemetry throughput, client-side request latency for all attempts and successful acknowledgements (nearest-rank p50/p95/p99), and checks data integrity against both SQLite and paginated history. Failed uploads are not automatically retried. The optional JSON report records aggregate results without credentials; the output path must be new. The temporary service and database are cleaned up after each scenario. The command exits nonzero if integrity checks fail.
+
+本测试衡量单机、特定硬件与软件配置下的 HTTP 上报和历史读取能力。节点数代表当前测试的虚拟并发客户端数量。服务和负载生成线程在同一进程运行。网络条件、部署方式、存储设备和请求模式变化都会影响结果。比较结果时，应使用一致的参数和运行环境，并重复运行。The load generator and server run in one process. Interpret the results in the context of the chosen workload and host environment. Production capacity requires separate testing on the intended deployment.
+
+### 遥测写入优化 · Telemetry write optimization
+
+新旧遥测 API 共用应用级有界写入队列。每个云服务进程由一个专用线程持有 SQLite 写入连接，按 FIFO 顺序合并最多 32 条遥测记录到同一事务；等待合并的最长额外时间为 2 ms，队列最多容纳 256 条待处理记录。每条写入具有独立保存点（Savepoint），其遥测记录、告警变化及在线时间在同一事务中处理。只有提交成功后才返回 HTTP 201，写入失败不会由云平台自动重试。队列饱和或临时存储故障时返回 HTTP 503。
+
+Both telemetry routes share a bounded in-process FIFO writer. A dedicated thread owns a SQLite connection, collects up to 32 requests with a maximum 2 ms coalescing wait, and commits a group in one transaction. Per-request savepoints preserve the atomicity of each sample, associated alarm changes and heartbeat update. Responses are released only after a successful commit. The queue is bounded to 256 pending requests; saturation or temporary storage unavailability returns HTTP 503. There are no automatic upload retries.
+
+重复运行相同的基准测试，对比并发吞吐量、尾部延迟（p95、p99）和完整性结果。保留数据库正常的事务提交和外键约束设置。不同云进程仍共享 SQLite 的写入锁，多进程或多主机部署需要独立验证。

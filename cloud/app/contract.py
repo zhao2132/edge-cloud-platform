@@ -10,7 +10,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints, fi
 from app.access import Principal, require_principal
 from app.command_models import CommandCreate, CommandResult
 from app.models import DeviceId, Name, Quality, ScalarValue, TelemetryCreate, Unit
-from app.telemetry_store import query_history, query_readings, store_reading
+from app.telemetry_store import query_history, query_readings
 
 
 class TelemetryV1(BaseModel):
@@ -115,7 +115,7 @@ def install_contract_routes(application, require_node):
     @application.post('/api/v1/nodes/{node_id}/telemetry', status_code=201,
                       response_model=TelemetryEvent, tags=['Protocol / 接入规范'])
     def upload(body: TelemetryV1, request: Request, identity: Annotated[str, Depends(require_node)]):
-        return event_from_row(store_reading(request.app.state.settings, identity, body.legacy()))
+        return event_from_row(request.app.state.telemetry_writer.store(identity, body.legacy()))
 
     @application.get('/api/v1/nodes/{node_id}/telemetry', response_model=list[TelemetryEvent],
                      tags=['Consumers / 数据消费'])

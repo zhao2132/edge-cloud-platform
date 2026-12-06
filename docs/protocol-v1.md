@@ -42,6 +42,10 @@ Fetch `GET /api/v1/protocol` to discover the supported version and JSON schemas.
 
 Send heartbeats to the heartbeat route and POST one sample per telemetry request. Device and point IDs are stable decimal uint64 strings, scoped to the node. Send a timezone-aware observation time, a Boolean, finite number or text value, and source quality (`NORMAL`, `ERROR` or `LOST`). The optional unit labels the original value. A 201 response adds a database-local string event ID, node ID, event type and server receipt time. Resending an upload can create another record.
 
+HTTP 201 仅在遥测记录及相关告警事务成功提交后返回。云端可能合并多个独立请求的数据库提交；每个事件仍有独立编号。写入队列满或存储暂不可用时返回 HTTP 503。客户端需要区分失败与结果未知，尤其是连接中断或超时；协议不保证重发去重。
+
+HTTP 201 is returned after the telemetry and corresponding alarm changes are committed. The server may group independent requests in a storage transaction; each event retains its own ID. Queue saturation or temporary storage unavailability may return HTTP 503. Clients should distinguish a rejected request from an unknown outcome after a timeout or disconnect. Upload retries are not deduplicated by this protocol.
+
 ## 消费端 · History and live subscription
 
 `GET /api/v1/nodes/{node}/telemetry?device_id=101&point_id=1001&limit=20` 返回按入库顺序从新到旧的授权记录。`limit` 范围是 1–100，默认为 20。省略设备和测点两个参数可查询该节点可见的记录。

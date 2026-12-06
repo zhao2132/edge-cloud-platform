@@ -1,0 +1,79 @@
+{
+  "nodes": 32,
+  "samples_per_node": 60,
+  "expected": 1920,
+  "passed": true,
+  "ingestion": {
+    "attempted": 1920,
+    "acknowledged": 1920,
+    "errors": {},
+    "elapsed_seconds": 5.724087291000004,
+    "latency_ms": {
+      "p50": 95.61510599999679,
+      "p95": 113.03524899999218,
+      "p99": 135.39682000001108,
+      "max": 145.1941839999904,
+      "mean": 93.0979377885417
+    },
+    "success_latency_ms": {
+      "p50": 95.61510599999679,
+      "p95": 113.03524899999218,
+      "p99": 135.39682000001108,
+      "max": 145.1941839999904,
+      "mean": 93.0979377885417
+    },
+    "attempts_per_second": 335.4246541660573,
+    "acknowledged_per_second": 335.4246541660573
+  },
+  "storage": {
+    "attempted": 1920,
+    "stored": 1920,
+    "acknowledged": 1920,
+    "unique": 1920,
+    "missing": 0,
+    "duplicate": 0,
+    "invalid": 0,
+    "unexpected": 0,
+    "ack_mismatches": 0,
+    "unacknowledged_commits": 0,
+    "database_bytes": 638976,
+    "wal_bytes": 0,
+    "sqlite_quick_check_ok": true,
+    "passed": true
+  },
+  "history": {
+    "expected": 1920,
+    "retrieved": 1920,
+    "unique": 1920,
+    "missing": 0,
+    "duplicate": 0,
+    "invalid": 0,
+    "event_id_duplicates": 0,
+    "ack_mismatches": 0,
+    "pages_attempted": 64,
+    "pages_succeeded": 64,
+    "errors": {},
+    "elapsed_seconds": 0.22101435199999742,
+    "page_latency_ms": {
+      "p50": 3.3074790000000576,
+      "p95": 4.269229000001928,
+      "p99": 6.34763800000826,
+      "max": 6.34763800000826,
+      "mean": 3.319954328124819
+    },
+    "passed": true
+  },
+  "group_transactions": {
+    "count": 212,
+    "records": 1920,
+    "average_batch_size": 9.056603773584905,
+    "largest_batch": 31,
+    "batch_latency_ms": {
+      "p50": 5.640137000000323,
+      "p95": 29.758384999993837,
+      "p99": 37.09218999999564,
+      "max": 52.14964099999975,
+      "mean": 9.580133504716718
+    }
+  }
+}

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>设备维护分析</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/i18n.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="wrap mast-inner">
+      <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span data-text="brand">边缘云平台</span></div>
+      <nav data-aria="nav">
+        <a href="#overview" data-text="overview">总览</a><a href="#diagnostics" data-text="diagnostics">测点诊断</a><a href="#quality-panel" data-text="quality">数据质量</a>
+      </nav>
+      <button id="language" type="button" lang="en">English</button>
+    </div>
+  </header>
+  <main class="wrap" id="overview">
+    <div class="heading">
+      <div><h1 data-text="title">设备维护分析</h1><p id="context"></p></div>
+      <div id="period"></div>
+    </div>
+    <div id="message" role="status" data-text="loading">正在载入评估结果…</div>
+    <div id="dashboard" hidden>
+      <div class="charts-layout">
+        <section class="panel health-panel" aria-labelledby="health-title">
+          <div class="panel-head"><h2 id="health-title" data-text="health">设备健康指数</h2><span class="muted" id="window-meta"></span></div>
+          <div class="reading">
+            <span id="score"></span><span class="scale">/ 100</span>
+            <span id="status" class="badge"></span>
+          </div>
+          <p id="reason" class="explanation"></p>
+          <canvas id="health-chart" role="img" data-aria="healthPlot"></canvas>
+          <div class="cursor">
+            <div class="cursor-label"><label for="window" data-text="selected">所选时间窗</label><output id="time" for="window"></output></div>
+            <div class="cursor-controls"><button id="prev" type="button" data-aria="previous">‹</button><input id="window" type="range" min="0" step="1" value="0"><button id="next" type="button" data-aria="next">›</button></div>
+          </div>
+        </section>
+        <section class="panel events-panel" aria-labelledby="events-title">
+          <div class="panel-head"><h2 id="events-title" data-text="changes">状态变化</h2><span class="muted">UTC</span></div>
+          <div id="transitions"></div>
+        </section>
+      </div>
+      <section class="panel sensor-panel" id="diagnostics" aria-labelledby="sensor-title">
+        <div class="panel-head"><h2 id="sensor-title" data-text="sensor">测点历史趋势</h2><label class="point-select"><span data-text="point">测点</span><select id="point"></select></label></div>
+        <div class="sensor-reading"><span data-text="mean">窗口均值</span> <strong id="sensor-value"></strong><span id="sensor-unit"></span></div>
+        <canvas id="point-chart" role="img" data-aria="pointPlot"></canvas>
+      </section>
+      <section class="panel" id="evidence" aria-labelledby="evidence-title">
+        <div class="panel-head"><h2 id="evidence-title" data-text="evidence">判断依据</h2><span class="muted" id="evidence-time"></span></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col" data-text="point">测点</th><th scope="col" data-text="state">状态</th><th scope="col" data-text="mean">窗口均值</th><th scope="col" data-text="slope">每小时斜率</th><th scope="col" data-text="deviation">基线偏差</th><th scope="col" data-text="coverage">采样覆盖率</th><th scope="col" data-text="basis">判定原因</th></tr></thead><tbody></tbody>
+        </table></div>
+      </section>
+      <section class="panel" id="quality-panel" aria-labelledby="quality-title">
+        <div class="panel-head"><h2 id="quality-title" data-text="quality">数据质量</h2><span class="muted" data-text="wholeRun">整次清洗运行</span></div>
+        <div id="quality"></div>
+      </section>
+      <details class="run-info" id="run-details"><summary data-text="provenance">运行来源</summary><dl id="provenance"></dl></details>
+    </div>
+  </main>
+</body>
+</html>

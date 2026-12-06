@@ -24,7 +24,8 @@ from app.keys_api import install_key_routes
 from app.management import install_management_routes
 from app.monitor import install_monitor_routes
 from app.realtime import install_realtime_routes
-from app.telemetry_store import query_readings, store_reading
+from app.telemetry_store import advance_last_seen, query_readings
+from app.telemetry_writer import TelemetryUnavailable, TelemetryWriter
 from app.commands_api import install_command_routes
 from app.database import connect, initialize
 from app.models import (
@@ -94,7 +95,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         initialize(application.state.settings.database_path)
         initialize_alarms(application.state.settings.database_path)
         initialize_accounts(application.state.settings.database_path)
-        yield
+        with TelemetryWriter(application.state.settings.database_path) as writer:
+            application.state.telemetry_writer = writer
+            yield
 
     application = FastAPI(
         title="Edge Node Cloud / 边缘节点管理云端",
@@ -113,6 +116,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 for error in exc.errors()
             ]},
         )
+
+    @application.exception_handler(TelemetryUnavailable)
+    async def telemetry_unavailable(request: Request, exc: TelemetryUnavailable):
+        return JSONResponse(status_code=503, content={"detail": "Telemetry storage temporarily unavailable"})
 
     @application.get("/health", tags=["Health / 健康检查"])
     def health(request: Request):
@@ -154,9 +161,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def heartbeat(request: Request, identity: Annotated[str, Depends(require_node)]):
         now = utc_now()
         with connect(request.app.state.settings.database_path) as connection:
-            connection.execute(
-                "UPDATE nodes SET last_seen_at = ? WHERE node_id = ?", (now.isoformat(), identity)
-            )
+            advance_last_seen(connection, identity, now.isoformat())
         return HeartbeatResult(node_id=identity, last_seen_at=now)
 
     @application.post(
@@ -167,7 +172,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def upload_telemetry(
         body: TelemetryCreate, request: Request, identity: Annotated[str, Depends(require_node)]
     ):
-        return telemetry_view(store_reading(request.app.state.settings, identity, body))
+        return telemetry_view(request.app.state.telemetry_writer.store(identity, body))
 
     @application.get(
         "/api/nodes/{node_id}/telemetry", response_model=list[TelemetryView],

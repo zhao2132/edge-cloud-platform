@@ -9,20 +9,33 @@ from app.alarm_store import evaluate_reading
 from app.resource_scope import normalize_filter, point_filter, require_access
 
 
-def store_reading(settings, node_id, body):
-    received_at = datetime.now(timezone.utc).isoformat()
-    with connect(settings.database_path) as db:
-        cursor = db.execute('''INSERT INTO telemetry
-            (node_id,collector_id,tag_id,name,value_json,quality,observed_at,received_at,unit)
-            VALUES (?,?,?,?,?,?,?,?,?)''',
-            (str(node_id), body.collector_id, body.tag_id, body.name,
-             json.dumps(body.value, ensure_ascii=False, allow_nan=False), body.quality,
-             body.observed_at.isoformat(), received_at, body.unit))
-        db.execute('UPDATE nodes SET last_seen_at=? WHERE node_id=?', (received_at, str(node_id)))
-        row = dict(db.execute('SELECT * FROM telemetry WHERE record_id=?', (cursor.lastrowid,)).fetchone())
-        # Commit the sample and its alarm transition together for both ingestion routes.
-        evaluate_reading(db, row)
+def prepare_reading(node_id, body):
+    """Serialize validated input before it enters the write queue."""
+    return {
+        "node_id": str(node_id), "collector_id": body.collector_id,
+        "tag_id": body.tag_id, "name": body.name,
+        "value_json": json.dumps(body.value, ensure_ascii=False, allow_nan=False),
+        "quality": body.quality, "observed_at": body.observed_at.isoformat(),
+        "received_at": datetime.now(timezone.utc).isoformat(), "unit": body.unit,
+    }
+
+
+def insert_reading(db, prepared):
+    """Insert one reading and its alarm changes inside the caller's transaction."""
+    cursor = db.execute('''INSERT INTO telemetry
+        (node_id,collector_id,tag_id,name,value_json,quality,observed_at,received_at,unit)
+        VALUES (:node_id,:collector_id,:tag_id,:name,:value_json,:quality,:observed_at,:received_at,:unit)''',
+        prepared)
+    advance_last_seen(db, prepared["node_id"], prepared["received_at"])
+    row = dict(db.execute('SELECT * FROM telemetry WHERE record_id=?', (cursor.lastrowid,)).fetchone())
+    evaluate_reading(db, row)
     return row
+
+
+def advance_last_seen(db, node_id, received_at):
+    # A queued reading or heartbeat may have arrived before a more recent one.
+    db.execute('''UPDATE nodes SET last_seen_at=? WHERE node_id=?
+        AND (last_seen_at IS NULL OR last_seen_at < ?)''', (received_at, node_id, received_at))
 
 
 def reading_filter(principal, node_id, collector_id, tag_id):

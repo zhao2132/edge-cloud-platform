@@ -13,7 +13,9 @@ flowchart LR
     I["Industrial pump simulator"] <-->|"v1 telemetry / commands"| C["FastAPI cloud"]
     B["Bicycle gateway simulator"] -->|"v1 telemetry"| C
     E["BlueBird edge runtime"] <-->|"Optional SDK adapter"| C
-    C <--> S[("SQLite")]
+    C -->|"Telemetry writes"| W["Bounded queue / group commit"]
+    W --> S[("SQLite")]
+    S -->|"History / live data"| C
     C <-->|"REST / WebSocket"| M["Bilingual monitor and management"]
     C <-->|"Python / TypeScript SDK"| X["External consumers"]
     C -->|"Paged telemetry history"| A["Independent archive"]
@@ -21,6 +23,9 @@ flowchart LR
     D --> F[("Clean samples and diagnostics")]
     F --> T["Independent trend analysis"]
     T --> R[("Trend evidence and alerts")]
+    R --> H["Equipment health assessment"]
+    H --> V["Bilingual maintenance dashboard"]
+    F --> V
 ```
 
 ## Implemented capabilities
@@ -31,12 +36,14 @@ flowchart LR
 - **Web management:** Chinese/English language switching, live telemetry trends, configurable threshold alarms, role-based accounts, API key administration, and command review.
 - **Data engineering:** deterministic synthetic pump telemetry, incremental archiving through the public SDK, configurable cleaning policies, and traceable cleaned samples, quality diagnostics, duplicate detection, and missing intervals.
 - **Independent trend analysis:** observation-time sliding windows, historical baselines, configurable directional slope and deviation rules, minimum coverage, consecutive-window confirmation, and persisted, traceable analysis evidence for maintenance investigation. The analyzer reads a cleaning run without requiring a running cloud server.
+- **Health assessment and maintenance dashboard:** configurable weighted health index, evidence-based composite warnings, synchronized measurement trends, data quality diagnostics and missing intervals, and a bilingual web interface for completed assessment runs.
+- **Concurrent ingestion:** bounded write queue, a dedicated SQLite writer thread, group commits with per-reading savepoints, commit-before-acknowledgement semantics, and reproducible ingestion and history integrity benchmarks.
 
 The pump and bicycle simulators share the cloud protocol and storage while maintaining distinct node identities and units. The platform is a local, working prototype with simulated measurements and control targets.
 
 ## Run locally
 
-Requirements: Python 3.11+ (CI uses 3.12), Node.js 22.12+ and npm. The demo uses temporary local databases and generated credentials.
+Requirements: Python 3.11+ (CI uses 3.12), Node.js 22.12+ and npm. The demo uses temporary local databases and generated credentials. The standalone demo, analytics and benchmarks do not require the optional BlueBird runtime or SDK.
 
 ```bash
 git clone https://github.com/zhao2132/edge-cloud-platform.git
@@ -103,18 +110,75 @@ Use a new output directory. It retains `raw.sqlite3`, `clean.sqlite3` and `trend
 
 This experiment demonstrates reproducible trend detection on simulated data. A confirmed trend is a signal for investigation, not a validated forecast of real equipment failure or remaining useful life.
 
+## Equipment health assessment and maintenance dashboard
+
+The independent assessor combines the three synchronized trend results for each observation window. The default pump policy assigns temperature, vibration and flow weights of 25%, 45% and 30%, respectively. The index ranges from 0 to 100. A watch state applies a partial penalty and a confirmed trend alert applies the full point weight. Composite severity depends on the point states and the configured alert count threshold. When required evidence is missing or insufficient, the assessment retains available point evidence and leaves the index unavailable.
+
+After generating the seed-42 dataset above, run the complete history pipeline in a single command:
+
+```bash
+cloud/.venv/bin/python demo/maintenance_lab.py \
+  --dataset analytics/data/pump-42.jsonl \
+  --profile analytics/profiles/pump-synthetic.json \
+  --trend-profile analytics/profiles/pump-trend.json \
+  --health-profile analytics/profiles/pump-health.json \
+  --output-dir analytics/data/health-lab-42
+```
+
+Use a new output directory. The pipeline produces four databases (`raw.sqlite3`, `clean.sqlite3`, `trends.sqlite3` and `health.sqlite3`). For the default scenario, the assessment produces **97 equipment health windows with 291 point-level evidence records**. The seed-42 health index is 100 at 04:00 UTC, 72 (watch) at 05:10, 18 (high risk) at 06:00 and 0 (high risk) at 06:10.
+
+Launch the read-only maintenance dashboard from the repository root:
+
+```bash
+cloud/.venv/bin/python -m analytics.dashboard \
+  --health-db analytics/data/health-lab-42/health.sqlite3 \
+  --clean-db analytics/data/health-lab-42/clean.sqlite3
+```
+
+Open the printed address (default [http://127.0.0.1:18160/](http://127.0.0.1:18160/)). Select a health window or warning transition to inspect the corresponding point means, slopes, coverage and explanations. View historical health and sensor curves, cleaning diagnostics and sampling gaps. Switch between English and Chinese. The dashboard reads a snapshot of the completed assessment and can run with the cloud and simulators stopped. Stop it with Ctrl+C. See [the analytics documentation](analytics/README.md) for independent per-stage commands and run selection.
+
+The example index and warning thresholds are calibrated for synthetic data. Estimation of real failure probabilities and remaining useful life requires labeled operating data.
+
+## Concurrent ingestion benchmark
+
+The benchmark launches a fresh, isolated cloud for each concurrency level, uploads one sample per authenticated HTTP request from each virtual node, and verifies all responses against the durable SQLite records and authorized paginated history. Its JSON report contains aggregate metrics and no credentials.
+
+```bash
+cloud/.venv/bin/python demo/benchmark.py \
+  --nodes 1 8 32 64 --samples-per-node 150 --page-size 50
+```
+
+### Measured before-and-after results
+
+| Concurrent nodes | Total samples | Throughput before (samples/s) | Throughput after (samples/s) | P95 before (ms) | P95 after (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 150 | 17.8 | 19.1 | 60 | 56 |
+| 8 | 1,200 | 115.2 | 148.7 | 112 | 60 |
+| 32 | 4,800 | 152.5 | 354.2 | 880 | 112 |
+| 64 | 9,600 | 159.9 | 440.6 | 1,460 | 172 |
+
+At 64 concurrent nodes, acknowledged ingestion throughput rose to **2.75× the baseline** and P95 request latency fell **88.2%**. Both runs verified all 15,750 samples via persisted-record and paginated-history checks, with no missing records, duplicates or acknowledgement mismatches. In a separate 32-node, 1,920-sample profiling experiment, the writer reduced telemetry transactions from 1,920 to 212, averaging 9.06 records per group.
+
+Both ingestion routes share an in-process FIFO queue bounded to 256 pending requests. A dedicated writer owns the SQLite connection, collects up to 32 readings with a 2 ms coalescing wait, uses per-reading savepoints and returns successful responses after the group commits. Temporary storage unavailability and queue saturation produce HTTP 503. Uploads are not automatically retried.
+
+Measurements were taken on a single WSL host with 16 logical CPUs, one Uvicorn server thread, SQLite WAL, loopback HTTP/1.1 and one outstanding request per virtual node. The results characterize this local workload and environment; performance under production networking, mixed workloads or multi-host deployments needs separate testing.
+
+- [Baseline report](demo/benchmark-results/baseline.json) and [optimized report](demo/benchmark-results/optimized.json)
+- [Baseline write profile](demo/benchmark-results/profile-baseline.json) and [group-commit profile](demo/benchmark-results/profile-optimized.json)
+
 ## Source layout
 
 | Directory | Responsibility |
 | --- | --- |
-| `cloud/app` | REST API, WebSocket streaming, authorization, persistence, alarms and commands |
+| `cloud/app` | REST API, WebSocket streaming, authorization, group-commit persistence, alarms and commands |
 | `cloud/bridge` | Optional BlueBird protocol adapter |
 | `apps/monitor` | Bilingual monitoring and management pages |
+| `apps/maintenance` | Bilingual equipment health and maintenance analytics dashboard |
 | `sdk` | Python and TypeScript consumer SDKs and interoperability tests |
 | `simulator` | Independent pump and bicycle edge implementations |
-| `analytics` | Synthetic data, archive, cleaning and independent trend analysis programs |
+| `analytics` | Synthetic data, archive, cleaning, trend analysis and equipment health assessment |
 | `consumers` | Independent alarm consumer |
-| `demo` | Local launchers and end-to-end integration tests |
+| `demo` | Local launchers, concurrent ingestion benchmarks, benchmark reports and integration tests |
 
 ## Verification
 
@@ -135,8 +199,8 @@ GitHub Actions runs the same standalone tests. The BlueBird bridge and command w
 - [Version 1.0 protocol specification](docs/protocol-v1.md)
 - [Python and TypeScript SDK usage](sdk/README.md)
 - [Demo configuration and scenarios](demo/README.md)
-- [Data archive, cleaning and trend analysis pipeline](analytics/README.md)
+- [Data archive, cleaning, maintenance analytics and dashboard](analytics/README.md)
 
 The versioned edge-cloud protocol supports independent edge implementations. An optional adapter integrates with the separately supplied BlueBird edge runtime and SDK. This repository contains the independently developed cloud platform, adapter, SDKs, simulators and analytics code.
 
-Next milestones: interpretable equipment health scoring, an independent bilingual maintenance analytics dashboard, larger concurrent ingestion benchmarks, and deployment packaging. Current maintenance data is synthetic. Failure forecasting and production-scale evaluation are future work.
+Next milestones are containerized deployment with Docker Compose, clean-environment deployment verification, and validation at larger scales. Current maintenance data is synthetic. Failure forecasting and production-scale evaluation are future work.

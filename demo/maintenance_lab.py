@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import secrets
+import shlex
 import sqlite3
 import sys
 import tempfile
@@ -14,6 +15,7 @@ sys.path.insert(0, str(REPO / "sdk/python/src"))
 from run import cloud, request
 from analytics.analyze import analyze_archive, load_profile as load_trend_profile
 from analytics.archive import archive_point
+from analytics.assess import assess_archive, load_profile as load_health_profile
 from analytics.clean import clean_archive, load_profile
 from analytics.replay import replay_dataset
 from edge_node_cloud import CloudClient
@@ -25,14 +27,19 @@ def main():
     parser.add_argument("--dataset", type=Path, default=REPO / "analytics/data/pump-42.jsonl")
     parser.add_argument("--profile", type=Path, default=REPO / "analytics/profiles/pump-synthetic.json")
     parser.add_argument("--trend-profile", type=Path, help="optional JSON policy for trend analysis after cleaning")
-    parser.add_argument("--output-dir", required=True, type=Path, help="new directory for archive, cleaning and optional trend databases")
+    parser.add_argument("--health-profile", type=Path, help="optional JSON policy for composite equipment health; requires --trend-profile")
+    parser.add_argument("--output-dir", required=True, type=Path, help="new directory for output databases")
     args = parser.parse_args()
     if not args.dataset.is_file():
         parser.error("Generate the dataset first with python -m analytics.dataset.")
+    if args.health_profile is not None and args.trend_profile is None:
+        parser.error("--health-profile requires --trend-profile.")
     try:
         _, _, points = load_profile(args.profile)
         if args.trend_profile is not None:
             load_trend_profile(args.trend_profile)
+        if args.health_profile is not None:
+            load_health_profile(args.health_profile)
         args.output_dir.mkdir(parents=True, exist_ok=False)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
@@ -76,6 +83,25 @@ def main():
             print(f"Point {point.point_id}: {counts}")
             print(f"  First confirmed alert (UTC): {point.first_alert_before or 'none'}")
         print(f"Trend analysis: {trends.resolve()}")
+        if args.health_profile is not None:
+            health = args.output_dir / "health.sqlite3"
+            try:
+                assessment = assess_archive(trends, health, args.health_profile, trend_run_id=analysis.run_id)
+            except (ValueError, OSError, sqlite3.Error) as exc:
+                parser.exit(1, f"Equipment health assessment failed: {exc}\n")
+            print(f"Health assessment run {assessment.run_id}")
+            counts = ", ".join(f"{status}={count}" for status, count in assessment.status_counts.items())
+            print(f"Equipment health: {counts}")
+            latest = assessment.latest
+            if latest is not None:
+                score = "unavailable" if latest.score is None else f"{latest.score:.2f}/100"
+                print(f"  Latest (UTC): {latest.window_before}, {latest.status}, score={score}")
+            print(f"  First warning (UTC): {assessment.first_warning_before or 'none'}")
+            print(f"  First high risk (UTC): {assessment.first_high_risk_before or 'none'}")
+            print(f"Health assessment: {health.resolve()}")
+            command = [sys.executable, "-m", "analytics.dashboard", "--health-db", str(health.resolve()),
+                       "--clean-db", str(clean.resolve()), "--run", assessment.run_id]
+            print("View this assessment from the repository root:\n" + shlex.join(command))
 
 
 if __name__ == "__main__":

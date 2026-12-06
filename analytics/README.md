@@ -139,3 +139,55 @@ cloud/.venv/bin/python demo/maintenance_lab.py \
 默认规则评价 97 个窗口／测点。固定规则在三个独立随机种子（42、7、1234）上进行回归测试，使用生成标签作为测试对照；标签不进入分析器。这是模拟场景内的检测结果。
 
 The detector uses a historical baseline and causal, observation-time windows. Directional slope and deviation thresholds, coverage, cadence and consecutive-window requirements are configurable. The pump policy is calibrated for the synthetic scenario. Treat `TREND_ALERT` as evidence for investigation; estimating a real device's remaining life or failure probability requires labeled operational data.
+
+## 设备健康评估 · Equipment health assessment
+
+独立健康评估程序从指定的趋势分析运行中读取对应设备、相同观测时间窗下各测点的趋势状态，结合配置权重生成可解释的 0–100 健康指数（Health Index）。例如 `profiles/pump-health.json` 将温度、振动及流量权重分别配置为 25%、45%、30%。正常状态无扣分，`WATCH` 扣除该测点权重的 40%，已确认趋势告警扣除该测点的全部权重。权重自动归一化。
+
+综合预警不依赖四舍五入的分数，而根据各测点状态判断。默认规则如下：
+
+| 状态 | 条件 |
+| --- | --- |
+| `HEALTHY` | 所有必需测点均为 `NORMAL` |
+| `WATCH` | 至少一个测点需要关注，无确认告警 |
+| `WARNING` | 有一个已确认趋势告警 |
+| `HIGH_RISK` | 至少两个已确认趋势告警（数量可配置） |
+| `INSUFFICIENT_DATA` | 任一必需测点缺失或趋势数据不足，健康指数为空，保留其他测点已有证据 |
+
+单个测点的异常即使权重较小也不会被标记为健康。不要把这个示例分数解释为实际设备失效的概率、剩余寿命或生产环境安全判断；权重与规则需针对设备和历史运行记录校验。评估不触发设备写入指令。
+
+```sh
+cloud/.venv/bin/python -m analytics.assess \
+  --trend-db analytics/data/trend-lab-42/trends.sqlite3 \
+  --profile analytics/profiles/pump-health.json \
+  --output analytics/data/trend-lab-42/health.sqlite3
+```
+
+若趋势数据库包含多次分析运行，指定 `--run <趋势分析运行UUID>`。每次评估输出独立运行编号，保存健康窗口、所用规则和各测点证据。也可从原始模拟数据一键运行整个链路：
+
+```sh
+cloud/.venv/bin/python demo/maintenance_lab.py \
+  --dataset analytics/data/pump-42.jsonl \
+  --profile analytics/profiles/pump-synthetic.json \
+  --trend-profile analytics/profiles/pump-trend.json \
+  --health-profile analytics/profiles/pump-health.json \
+  --output-dir analytics/data/health-lab-42
+```
+
+输出目录必须是新目录，最终包含 `raw.sqlite3`、`clean.sqlite3`、`trends.sqlite3`、`health.sqlite3`。前三份数据库可独立查询；健康评估从只读趋势库计算，输入配置与源运行可审计。
+
+The rule-based health index fuses synchronized trend evidence using positive configurable weights. A confirmed point alert cannot be masked by other healthy points. Missing or insufficient required evidence suppresses the composite score (without discarding observed alerts). The independent health assessment stores each run, time window and point evidence for downstream consumers. It does not send device commands or estimate failure probability.
+
+## 维护分析看板 · Maintenance dashboard
+
+在 Ubuntu 仓库根目录运行下列命令，在浏览器打开终端打印的地址（默认 `http://127.0.0.1:18160/`）。
+
+```sh
+cloud/.venv/bin/python -m analytics.dashboard \
+  --health-db analytics/data/health-lab-42/health.sqlite3 \
+  --clean-db analytics/data/health-lab-42/clean.sqlite3
+```
+
+页面展示一次已完成的健康评估。选择时间窗可查看设备评分、状态及同一窗口各测点的均值、变化斜率和覆盖率。清洗数据库提供整个清洗区间的采样缺口和质量统计。数据库中有多次评估时，通过 `--run <健康评估UUID>` 选择一次。按 Ctrl+C 停止服务。
+
+Launch the command above from the repository root. The local server serves a snapshot of one assessment in Chinese or English. Select a window or warning transition to inspect its supporting measurements. Include the matching cleaning database for sampling gaps and quality diagnostics. The dashboard can run with the cloud and simulators stopped. Use `--port 0` to select an available port.

@@ -1,0 +1,128 @@
+{
+  "nodes": 32,
+  "samples_per_node": 60,
+  "passed": true,
+  "ingestion": {
+    "attempted": 1920,
+    "acknowledged": 1920,
+    "errors": {},
+    "elapsed_seconds": 13.038489572,
+    "latency_ms": {
+      "p50": 59.91891300000063,
+      "p95": 875.9937060000001,
+      "p99": 1915.379861,
+      "max": 5899.705893000001,
+      "mean": 174.4456056072917
+    },
+    "success_latency_ms": {
+      "p50": 59.91891300000063,
+      "p95": 875.9937060000001,
+      "p99": 1915.379861,
+      "max": 5899.705893000001,
+      "mean": 174.4456056072917
+    }
+  },
+  "storage": {
+    "attempted": 1920,
+    "stored": 1920,
+    "acknowledged": 1920,
+    "unique": 1920,
+    "missing": 0,
+    "duplicate": 0,
+    "invalid": 0,
+    "unexpected": 0,
+    "ack_mismatches": 0,
+    "unacknowledged_commits": 0,
+    "database_bytes": 647168,
+    "wal_bytes": 0,
+    "sqlite_quick_check_ok": true,
+    "passed": true
+  },
+  "history": {
+    "expected": 1920,
+    "retrieved": 1920,
+    "unique": 1920,
+    "missing": 0,
+    "duplicate": 0,
+    "invalid": 0,
+    "event_id_duplicates": 0,
+    "ack_mismatches": 0,
+    "pages_attempted": 64,
+    "pages_succeeded": 64,
+    "errors": {},
+    "elapsed_seconds": 0.24278324499999826,
+    "page_latency_ms": {
+      "p50": 3.6798420000003773,
+      "p95": 4.809748999999641,
+      "p99": 5.362909999998777,
+      "max": 5.362909999998777,
+      "mean": 3.670562109375275
+    },
+    "passed": true
+  },
+  "sqlite_profile": {
+    "successfully_timed_transactions": 1920,
+    "failed_transactions": 0,
+    "insert_statement_count": 1920,
+    "write_phase_latency_ms": {
+      "open": {
+        "p50": 0.06579700000131083,
+        "p95": 0.3726610000001074,
+        "p99": 5.404511000000056,
+        "max": 11.855523000000368,
+        "mean": 0.20132810624995573
+      },
+      "insert": {
+        "p50": 8.464016000001351,
+        "p95": 829.8267780000001,
+        "p99": 1851.8991350000001,
+        "max": 5839.607067999999,
+        "mean": 123.40600330729168
+      },
+      "other_statements": {
+        "p50": 0.20285699999966766,
+        "p95": 1.3533589999994433,
+        "p99": 2.3747610000022235,
+        "max": 6.592338000000808,
+        "mean": 0.40168041874993393
+      },
+      "other_body": {
+        "p50": 0.03510800000050551,
+        "p95": 0.20126900000150272,
+        "p99": 0.5078689999962194,
+        "max": 3.465295000001589,
+        "mean": 0.06333407812504448
+      },
+      "commit_and_close": {
+        "p50": 4.5819219999998495,
+        "p95": 8.583902000001586,
+        "p99": 10.751728000000682,
+        "max": 20.882524000000124,
+        "mean": 5.173393910416672
+      },
+      "non_insert": {
+        "p50": 5.200656999999609,
+        "p95": 9.53520299999866,
+        "p99": 13.137836000000291,
+        "max": 30.360893999999305,
+        "mean": 5.839736513541606
+      },
+      "total": {
+        "p50": 13.419917000000225,
+        "p95": 834.2610299999996,
+        "p99": 1860.4096449999997,
+        "max": 5852.927693,
+        "mean": 129.2457398208333
+      }
+    },
+    "insert_fraction_of_total_transaction_time": 0.9548167968891127,
+    "node_auth_connection_count": 1920,
+    "node_auth_connection_latency_ms": {
+      "p50": 0.34697099999903,
+      "p95": 1.518830000000193,
+      "p99": 5.787008999999621,
+      "max": 17.696126999999784,
+      "mean": 0.6506005828124907
+    }
+  }
+}
