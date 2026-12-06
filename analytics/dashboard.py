@@ -14,7 +14,7 @@ MEDIA_TYPES = {"index.html": "text/html", "style.css": "text/css",
                "app.js": "text/javascript", "i18n.js": "text/javascript"}
 
 
-def create_server(report, port):
+def create_server(report, port, *, container=False):
     """Freeze the report and shipped assets for the lifetime of this preview."""
     routes = {
         "/api/report": ("application/json", json.dumps(
@@ -58,7 +58,9 @@ def create_server(report, port):
             if include_body:
                 self.wfile.write(content)
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    # A Docker-published endpoint reaches the container's interface rather
+    # than its loopback. The explicit container mode retains the Host check.
+    return ThreadingHTTPServer(("0.0.0.0" if container else "127.0.0.1", port), Handler)
 
 
 def main():
@@ -67,12 +69,14 @@ def main():
     parser.add_argument("--run", help="assessment UUID (required for a database with multiple runs)")
     parser.add_argument("--clean-db", type=Path, help="matching cleaning database for quality and gap details")
     parser.add_argument("--port", type=int, default=18160, help="loopback port, or 0 for an available port")
+    parser.add_argument("--container", action="store_true",
+                        help="bind inside a container; publish the same port to host loopback only")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error("--port must be between 0 and 65535.")
     try:
         report = build_report(args.health_db, run_id=args.run, clean_db=args.clean_db)
-        with create_server(report, args.port) as server:
+        with create_server(report, args.port, container=args.container) as server:
             print(f"Maintenance dashboard: http://127.0.0.1:{server.server_port}/", flush=True)
             print(f"Assessment: {report['run_id']}", flush=True)
             server.serve_forever()

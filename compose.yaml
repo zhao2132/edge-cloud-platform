@@ -1,0 +1,111 @@
+x-runtime: &runtime
+  image: ${COMPOSE_PROJECT_NAME:-edge-cloud-platform}-runtime:local
+  pull_policy: never
+  init: true
+  user: "10001:10001"
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  cloud:
+    <<: *runtime
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: [python, -m, deployment.cloud]
+    restart: unless-stopped
+    stop_grace_period: 45s
+    environment:
+      CLOUD_PUBLIC_PORT: "${CLOUD_PORT:-18080}"
+    ports:
+      - "127.0.0.1:${CLOUD_PORT:-18080}:18081"
+    networks: [cloud-net]
+    volumes:
+      - cloud-data:/state/cloud
+      - cloud-secret:/state/cloud-secret
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18080/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 6
+      start_period: 15s
+
+  provision:
+    <<: *runtime
+    command: [python, -m, deployment.provision]
+    restart: "no"
+    network_mode: "service:cloud"
+    depends_on:
+      cloud:
+        condition: service_healthy
+        restart: true
+    volumes:
+      - cloud-data:/state/cloud
+      - cloud-secret:/state/cloud-secret:ro
+      - pump-credentials:/state/pump-credentials
+      - bike-credentials:/state/bike-credentials
+      - demo-access:/state/demo-access
+
+  pump:
+    <<: *runtime
+    command: [python, -m, deployment.edge, pump]
+    restart: unless-stopped
+    network_mode: "service:cloud"
+    depends_on:
+      cloud:
+        condition: service_healthy
+        restart: true
+      provision:
+        condition: service_completed_successfully
+        restart: true
+    volumes:
+      - pump-credentials:/state/pump-credentials:ro
+      - pump-state:/state/pump-state
+
+  bike:
+    <<: *runtime
+    command: [python, -m, deployment.edge, bike]
+    restart: unless-stopped
+    network_mode: "service:cloud"
+    depends_on:
+      cloud:
+        condition: service_healthy
+        restart: true
+      provision:
+        condition: service_completed_successfully
+        restart: true
+    volumes:
+      - bike-credentials:/state/bike-credentials:ro
+
+  maintenance:
+    <<: *runtime
+    command: [python, -m, deployment.maintenance]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      MAINTENANCE_PORT: "${MAINTENANCE_PORT:-18160}"
+    ports:
+      - "127.0.0.1:${MAINTENANCE_PORT:-18160}:${MAINTENANCE_PORT:-18160}"
+    networks: [maintenance-net]
+    volumes:
+      - maintenance-data:/state/maintenance
+    healthcheck:
+      test: [CMD, python, -c, "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ['MAINTENANCE_PORT'] + '/api/report', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 6
+      start_period: 120s
+
+networks:
+  cloud-net:
+  maintenance-net:
+
+volumes:
+  cloud-data:
+  cloud-secret:
+  pump-credentials:
+  bike-credentials:
+  demo-access:
+  pump-state:
+  maintenance-data:

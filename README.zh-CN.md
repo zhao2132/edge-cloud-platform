@@ -4,7 +4,7 @@
 
 这是一个基于版本化通信协议的工业物联网（Industrial IoT）平台，采用 FastAPI 和 SQLite，通过统一的云端 API 接入不同边缘设备，支持经过授权的设备控制，并提供可复现的维护分析数据处理流程。
 
-**Python · FastAPI · SQLite · WebSocket · TypeScript · JavaScript**
+**Python · FastAPI · SQLite · WebSocket · TypeScript · JavaScript · Docker Compose**
 
 ## 系统架构
 
@@ -38,10 +38,45 @@ flowchart LR
 - **独立趋势分析（Trend Analysis）：** 按观测时间计算滑动窗口、历史基线、可配置的方向性斜率和偏差规则、最小覆盖率、连续窗口确认，以及为设备维护调查保留可追溯的分析证据。分析程序可直接读取某次清洗结果，无需云服务持续运行。
 - **健康评估与维护看板（Health Assessment and Maintenance Dashboard）：** 可配置权重的健康指数、基于证据的综合预警、同步测点趋势、数据质量诊断与缺失区间，以及用于查看已完成评估任务的双语页面。
 - **并发写入（Concurrent Ingestion）：** 有界写入队列、专用 SQLite 写入线程、支持单条记录保存点的批量事务提交、提交后确认语义，以及可复现的上报性能与历史数据完整性测试。
+- **容器化部署（Containerized Deployment）：** 多阶段镜像构建、由 Compose 管理的云平台、两个独立注册的边缘模拟器、隔离的设备维护分析服务，以及用于持久化状态与凭据的命名数据卷。
 
 泵站和共享单车模拟器复用相同的云端协议与存储机制，同时保持不同的节点身份和测点单位。目前平台是一个可在本地运行的原型，测量数据和控制目标均为模拟对象。
 
-## 本地运行
+## 使用 Docker Compose 运行（推荐）
+
+环境要求为支持 Linux 容器的 Docker Engine 及 Docker Compose v2。如果在 Windows 中使用 Docker Desktop，请为 Ubuntu 发行版启用 WSL 2 集成。镜像会自动安装 Python 依赖并构建浏览器 SDK。
+
+```bash
+git clone https://github.com/zhao2132/edge-cloud-platform.git
+cd edge-cloud-platform
+docker compose up -d --build
+docker compose ps -a
+```
+
+首次启动会注册泵站和共享单车节点，创建本地管理员和观察者凭据，并为维护分析看板生成一份独立的合成历史数据评估报告。请等待一次性注册任务和维护分析初始化完成。注册任务应正常退出，其他服务继续运行。历史数据评估使用合成数据，独立于模拟器的实时遥测数据。
+
+| 页面 | 本机访问地址 |
+| --- | --- |
+| 实时监控看板 | [http://127.0.0.1:18080/monitor/](http://127.0.0.1:18080/monitor/) |
+| 云平台管理界面 | [http://127.0.0.1:18080/manage/](http://127.0.0.1:18080/manage/) |
+| 维护分析看板 | [http://127.0.0.1:18160/](http://127.0.0.1:18160/) |
+
+在自己的终端中读取初始浏览器管理员凭据和只读观察者 API 密钥。请妥善保管输出，避免提交到 Git。
+
+```bash
+docker compose run --rm --no-deps provision python -m deployment.provision --show-access
+```
+
+使用观察者密钥访问实时监控看板，使用管理员凭据登录管理界面。创建一个对模拟泵站温度测点 `101/1001` 具有写权限的操作员密钥，即可尝试下文的指令下发和读回验证流程。
+
+```bash
+docker compose down
+docker compose up -d
+```
+
+普通停止、重启流程会保留同一 Compose 项目的命名数据卷，包括云端记录、节点身份、模拟泵站状态和回执、初始访问凭据，以及已完成的维护分析报告。仅在明确需要删除这些数据卷时使用 `docker compose down -v`。两个浏览器访问端口默认仅绑定至主机回环地址。端口配置、凭据管理和部署范围详见[容器化部署说明](docs/deployment.md)。
+
+## 不使用 Docker 的本地运行方式
 
 环境要求：Python 3.11 及以上（持续集成使用 3.12）、Node.js 22.12 及以上，以及 npm。演示环境使用临时本地数据库和自动生成的凭据。独立演示、分析及基准测试均无需安装可选的 BlueBird 运行程序或 SDK。
 
@@ -179,6 +214,8 @@ cloud/.venv/bin/python demo/benchmark.py \
 | `analytics` | 合成数据、归档、清洗、趋势分析及设备健康评估程序 |
 | `consumers` | 独立告警消费程序 |
 | `demo` | 本地启动器、并发写入基准测试、测试报告及集成测试 |
+| `deployment` | 持久化容器初始化、节点注册及服务启动程序 |
+| `Dockerfile`、`compose.yaml` | 多阶段运行镜像及 Compose 服务、网络和命名数据卷 |
 
 ## 测试验证
 
@@ -200,7 +237,8 @@ GitHub Actions 运行相同的独立测试。BlueBird 适配器与指令执行�
 - [Python 与 TypeScript SDK 使用说明](sdk/README.md)
 - [演示配置与场景](demo/README.md)
 - [数据归档、清洗、维护分析及看板](analytics/README.md)
+- [容器化部署与数据持久化](docs/deployment.md)
 
 版本化云边通信协议支持独立的边缘端实现。可选适配器可与另行提供的 BlueBird 边缘运行程序及 SDK 对接。本仓库包含自主开发的云平台、适配器、SDK、模拟器及数据分析代码。
 
-下一阶段计划包括使用 Docker Compose 实现容器化部署、全新环境的部署验收，以及更大规模的性能验证。目前维护分析使用合成数据，真实故障预测与生产级规模验证仍是后续工作。
+Compose 部署已经通过全新镜像构建、服务启动、监控及管理 HTTP 访问、实时遥测、授权模拟泵站指令写入与读回，以及容器重建后数据和节点身份持久化的验收。下一阶段计划包括容器化部署自动验证、最终版本文档完善，以及更大规模的生产级验证。目前维护分析使用合成数据，真实故障预测与生产级规模验证仍是后续工作。

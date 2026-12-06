@@ -4,7 +4,7 @@
 
 A protocol-driven industrial IoT platform built with FastAPI and SQLite that connects diverse edge devices through a common cloud API, supports authorized device control, and provides a reproducible data pipeline for maintenance analytics.
 
-**Python · FastAPI · SQLite · WebSocket · TypeScript · JavaScript**
+**Python · FastAPI · SQLite · WebSocket · TypeScript · JavaScript · Docker Compose**
 
 ## Architecture
 
@@ -38,10 +38,45 @@ flowchart LR
 - **Independent trend analysis:** observation-time sliding windows, historical baselines, configurable directional slope and deviation rules, minimum coverage, consecutive-window confirmation, and persisted, traceable analysis evidence for maintenance investigation. The analyzer reads a cleaning run without requiring a running cloud server.
 - **Health assessment and maintenance dashboard:** configurable weighted health index, evidence-based composite warnings, synchronized measurement trends, data quality diagnostics and missing intervals, and a bilingual web interface for completed assessment runs.
 - **Concurrent ingestion:** bounded write queue, a dedicated SQLite writer thread, group commits with per-reading savepoints, commit-before-acknowledgement semantics, and reproducible ingestion and history integrity benchmarks.
+- **Containerized deployment:** a multi-stage image, a Compose-managed cloud service, two independently registered edge simulators, an isolated maintenance analytics service, and named volumes for persistent state and credentials.
 
 The pump and bicycle simulators share the cloud protocol and storage while maintaining distinct node identities and units. The platform is a local, working prototype with simulated measurements and control targets.
 
-## Run locally
+## Run with Docker Compose (recommended)
+
+Requirements: Docker Engine with Linux containers and Docker Compose v2. On Windows with Docker Desktop, enable WSL 2 integration for your Ubuntu distribution. The image installs the Python dependencies and builds the browser SDK automatically.
+
+```bash
+git clone https://github.com/zhao2132/edge-cloud-platform.git
+cd edge-cloud-platform
+docker compose up -d --build
+docker compose ps -a
+```
+
+The first startup provisions the pump and bicycle nodes, creates local administrator and viewer credentials, and generates an independent synthetic historical assessment for the maintenance dashboard. Allow the one-time provisioning job and maintenance initialization to finish. The provisioning job should exit successfully while the other services continue running. The historical assessment uses synthetic data and is independent of the live simulator telemetry.
+
+| Page | Local URL |
+| --- | --- |
+| Live monitor | [http://127.0.0.1:18080/monitor/](http://127.0.0.1:18080/monitor/) |
+| Management | [http://127.0.0.1:18080/manage/](http://127.0.0.1:18080/manage/) |
+| Maintenance analytics | [http://127.0.0.1:18160/](http://127.0.0.1:18160/) |
+
+Retrieve the initial browser administrator credentials and read-only viewer API key from your own terminal. Keep the output private and out of Git.
+
+```bash
+docker compose run --rm --no-deps provision python -m deployment.provision --show-access
+```
+
+Use the viewer key for the live monitor and the administrator credentials for management. Create an operator key with write access to the simulated pump's temperature point `101/1001` to try the command and readback workflow described below.
+
+```bash
+docker compose down
+docker compose up -d
+```
+
+The ordinary stop and restart sequence retains named volumes in the same Compose project, including cloud records, node identities, simulated pump state and receipts, initial access credentials, and the completed maintenance assessment. Reserve `docker compose down -v` for intentional deletion of those volumes. Both published browser ports bind to the host loopback interface by default. See [deployment details](docs/deployment.md) for port configuration, credential handling and deployment scope.
+
+## Run locally without Docker
 
 Requirements: Python 3.11+ (CI uses 3.12), Node.js 22.12+ and npm. The demo uses temporary local databases and generated credentials. The standalone demo, analytics and benchmarks do not require the optional BlueBird runtime or SDK.
 
@@ -179,6 +214,8 @@ Measurements were taken on a single WSL host with 16 logical CPUs, one Uvicorn s
 | `analytics` | Synthetic data, archive, cleaning, trend analysis and equipment health assessment |
 | `consumers` | Independent alarm consumer |
 | `demo` | Local launchers, concurrent ingestion benchmarks, benchmark reports and integration tests |
+| `deployment` | Persistent container initialization, node provisioning and service launchers |
+| `Dockerfile`, `compose.yaml` | Multi-stage runtime image and Compose services, networks and named volumes |
 
 ## Verification
 
@@ -200,7 +237,8 @@ GitHub Actions runs the same standalone tests. The BlueBird bridge and command w
 - [Python and TypeScript SDK usage](sdk/README.md)
 - [Demo configuration and scenarios](demo/README.md)
 - [Data archive, cleaning, maintenance analytics and dashboard](analytics/README.md)
+- [Container deployment and persistence](docs/deployment.md)
 
 The versioned edge-cloud protocol supports independent edge implementations. An optional adapter integrates with the separately supplied BlueBird edge runtime and SDK. This repository contains the independently developed cloud platform, adapter, SDKs, simulators and analytics code.
 
-Next milestones are containerized deployment with Docker Compose, clean-environment deployment verification, and validation at larger scales. Current maintenance data is synthetic. Failure forecasting and production-scale evaluation are future work.
+The Compose deployment has been verified through a fresh image build, startup, monitoring and management HTTP access, live telemetry, authorized simulated pump writes and readback, and container recreation with persistent data and identities. Next milestones are automated container deployment verification, final release documentation and larger-scale production validation. Current maintenance data is synthetic. Failure forecasting and production-scale evaluation are future work.
