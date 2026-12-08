@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 
+from analytics import run_clock
 from analytics.analyze import analyze_archive
 from analytics.archive import open_archive
 from analytics.assess import assess_archive
@@ -20,8 +21,8 @@ from analytics.dataset import generate
 PROFILES = Path(__file__).resolve().parents[1] / "profiles"
 
 
-@pytest.mark.parametrize("seed", [42, 7, 1234])
-def test_comprehensive_health_warning_on_independent_synthetic_pumps(tmp_path, seed):
+@pytest.mark.parametrize("seed,clock_rollback", [(42, False), (7, False), (1234, False), (7, True)])
+def test_comprehensive_health_warning_on_independent_synthetic_pumps(tmp_path, seed, clock_rollback, monkeypatch):
     raw, clean, trends, health = (tmp_path / name for name in ("raw.db", "clean.db", "trends.db", "health.db"))
     node = str(uuid4())
     point_ids = ("1001", "1002", "1003")
@@ -52,6 +53,17 @@ def test_comprehensive_health_warning_on_independent_synthetic_pumps(tmp_path, s
             connection.execute("UPDATE archive_streams SET last_cursor=? WHERE stream_id=?", (index, stream))
     assert onset is not None and high_risk_start is not None
 
+    if clock_rollback:
+        # Force a backwards wall-clock step inside each atomic run while the
+        # monotonic elapsed clock keeps advancing. The whole pipeline must still
+        # preserve provenance, produce the expected windows and stay readable.
+        start = datetime(2026, 2, 1, tzinfo=timezone.utc)
+        instants = iter(instant for offset in (0, 10, 20) for instant in (
+            start + timedelta(seconds=offset), start + timedelta(seconds=offset - 2)))
+        ticks = iter((100.0, 100.25, 200.0, 200.5, 300.0, 300.75))
+        monkeypatch.setattr(run_clock, "_utc_now", lambda: next(instants))
+        monkeypatch.setattr(run_clock, "monotonic", lambda: next(ticks))
+
     original_raw = raw.read_bytes()
     cleaning = clean_archive(raw, clean, node, PROFILES / "pump-synthetic.json")
     original_clean = clean.read_bytes()
@@ -66,6 +78,14 @@ def test_comprehensive_health_warning_on_independent_synthetic_pumps(tmp_path, s
     assert report.cleaning_run_id == cleaning.run_id
     assert report.window_count == 97
     assert sum(report.status_counts.values()) == 97
+    if clock_rollback:
+        for index, (database, table, elapsed) in enumerate((
+            (clean, "cleaning_runs", 0.25), (trends, "analysis_runs", 0.5), (health, "health_runs", 0.75),
+        )):
+            with closing(sqlite3.connect(database)) as connection:
+                started, finished = connection.execute(f"SELECT started_at,finished_at FROM {table}").fetchone()
+            assert datetime.fromisoformat(started) == start + timedelta(seconds=10 * index)
+            assert datetime.fromisoformat(finished) == datetime.fromisoformat(started) + timedelta(seconds=elapsed)
 
     # Confirm the source provenance and exact synchronized window join.
     with closing(sqlite3.connect(trends)) as connection:

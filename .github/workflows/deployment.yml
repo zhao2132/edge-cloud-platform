@@ -1,0 +1,26 @@
+name: Docker deployment
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose-smoke:
+    name: Build, deploy and verify persistence
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check Docker Engine and Compose
+        run: |
+          docker version
+          docker compose version
+      - name: Run isolated end-to-end deployment test
+        run: node demo/verify_deployment.cjs

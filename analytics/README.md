@@ -102,6 +102,10 @@ cloud/.venv/bin/python demo/maintenance_lab.py \
 
 The cleaner processes an explicit observation window from a read-only archive, with configurable units, numeric bounds and cadence. Rejected samples retain provenance, delayed valid measurements are sorted in observation order, and absent timestamps are reported as gaps. Each atomic run can be queried by its run ID for downstream analysis.
 
+清洗、趋势分析及健康评估分别保存 UTC 运行起止时间。若主机时钟在一次运行期间回拨，结束时间以开始的 UTC 时间加单调时钟（Monotonic Clock）的经过时间估算，避免产生无法使用的运行元数据；数据的实际观测时间不变。
+
+Cleaning, trend analysis and health assessment record UTC run timestamps. If the host wall clock steps backward within a run, the completion timestamp is estimated from the starting UTC instant plus elapsed monotonic time. Observation timestamps and analytical results are not changed by this correction.
+
 ## 趋势分析 · Trend analysis
 
 完成清洗后，独立分析程序以只读方式读取某次清洗运行，输出单独的 SQLite 数据库。默认示例规则 `profiles/pump-trend.json` 对应之前的 720 分钟合成泵站数据。已知正常期的前三小时作为校准区间；从第三小时开始，每隔五分钟评价一个完整的过去 60 分钟窗口。所有窗口按采集时间计算，边界为左闭右开，并且只访问窗口完成时之前的测点数据。

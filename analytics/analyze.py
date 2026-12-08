@@ -4,7 +4,7 @@ import argparse
 from collections import Counter
 from contextlib import closing
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 import json
 from pathlib import Path
 import sqlite3
@@ -20,6 +20,7 @@ from analytics.clean import (
     _utc,
 )
 from analytics.cleaning import CleanSample, finite_number
+from analytics.run_clock import RunClock
 from analytics.trend import MAX_WINDOW_SLOTS, PointTrendPolicy, WindowPolicy, analyze_point
 
 
@@ -247,7 +248,8 @@ def analyze_archive(clean_db, output, profile, *, cleaning_run_id=None):
     window, policies = load_profile(profile)
     policy_json = _profile_json(window, policies)
     run_id = str(uuid4())
-    started_at = datetime.now(timezone.utc).isoformat()
+    clock = RunClock.start()
+    started_at = clock.started_at
     summaries = []
 
     with closing(sqlite3.connect(source_path.as_uri() + "?mode=ro", uri=True, timeout=10)) as source:
@@ -275,7 +277,7 @@ def analyze_archive(clean_db, output, profile, *, cleaning_run_id=None):
                     result = analyze_point(samples, point_policy, window)
                     summaries.append(_write_point(destination, run_id, point_id, point_policy, source_point, result))
                 destination.execute("UPDATE analysis_runs SET finished_at=? WHERE run_id=?",
-                                    (datetime.now(timezone.utc).isoformat(), run_id))
+                                    (clock.finished_at(), run_id))
     return AnalysisRun(run_id, clean_run["run_id"], tuple(summaries))
 
 

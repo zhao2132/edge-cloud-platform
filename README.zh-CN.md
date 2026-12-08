@@ -2,6 +2,10 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
+[![CI](https://github.com/zhao2132/edge-cloud-platform/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zhao2132/edge-cloud-platform/actions/workflows/ci.yml) [![Docker deployment](https://github.com/zhao2132/edge-cloud-platform/actions/workflows/deployment.yml/badge.svg?branch=main)](https://github.com/zhao2132/edge-cloud-platform/actions/workflows/deployment.yml)
+
+[版本历史](https://github.com/zhao2132/edge-cloud-platform/releases) · [更新记录（英文）](CHANGELOG.md)
+
 这是一个基于版本化通信协议的工业物联网（Industrial IoT）平台，采用 FastAPI 和 SQLite，通过统一的云端 API 接入不同边缘设备，支持经过授权的设备控制，并提供可复现的维护分析数据处理流程。
 
 **Python · FastAPI · SQLite · WebSocket · TypeScript · JavaScript · Docker Compose**
@@ -41,6 +45,28 @@ flowchart LR
 - **容器化部署（Containerized Deployment）：** 多阶段镜像构建、由 Compose 管理的云平台、两个独立注册的边缘模拟器、隔离的设备维护分析服务，以及用于持久化状态与凭据的命名数据卷。
 
 泵站和共享单车模拟器复用相同的云端协议与存储机制，同时保持不同的节点身份和测点单位。目前平台是一个可在本地运行的原型，测量数据和控制目标均为模拟对象。
+
+## 产品截图
+
+以下截图均来自实际运行的 Compose 部署，使用模拟设备及合成维护数据。界面支持中英文切换。
+
+### 实时监控与设备控制
+
+[<img src="docs/images/live-monitor.png" alt="实时监控与设备控制" width="880">](docs/images/live-monitor.png)
+
+经过授权的指令使实时温度超过预设阈值，指令表显示设备读回结果及相应的活动告警。
+
+### 节点与权限管理
+
+[<img src="docs/images/management.png" alt="节点与权限管理" width="880">](docs/images/management.png)
+
+管理员界面展示可配置告警阈值、指令审核，以及限定访问范围的观察者和操作员 API 密钥。
+
+### 独立维护分析
+
+[<img src="docs/images/maintenance.png" alt="独立维护分析" width="880">](docs/images/maintenance.png)
+
+可复现的合成场景中，选定健康评估窗口判定为高风险（18/100），同时展示时间对齐的测点趋势、测点级分析证据与数据质量信息。
 
 ## 使用 Docker Compose 运行（推荐）
 
@@ -213,9 +239,10 @@ cloud/.venv/bin/python demo/benchmark.py \
 | `simulator` | 独立的泵站和共享单车边缘端实现 |
 | `analytics` | 合成数据、归档、清洗、趋势分析及设备健康评估程序 |
 | `consumers` | 独立告警消费程序 |
-| `demo` | 本地启动器、并发写入基准测试、测试报告及集成测试 |
+| `demo` | 本地启动器、并发写入基准测试、测试报告、部署冒烟测试及集成测试 |
 | `deployment` | 持久化容器初始化、节点注册及服务启动程序 |
 | `Dockerfile`、`compose.yaml` | 多阶段运行镜像及 Compose 服务、网络和命名数据卷 |
+| `.github/workflows` | 独立代码与 SDK 测试、Docker 端到端部署验收 |
 
 ## 测试验证
 
@@ -231,6 +258,14 @@ PYTHONPATH=.:cloud:sdk/python/src cloud/.venv/bin/python -m pytest -q -rs \
 
 GitHub Actions 运行相同的独立测试。BlueBird 适配器与指令执行程序的测试需要另外授权提供的 BlueBird SDK，缺少时会跳过。模拟器、云平台、SDK 互操作及数据处理流程测试均使用隔离资源。
 
+安装 Docker Engine、Compose v2 和 Node.js 22.12 或更高版本后，可以运行真实的部署冒烟测试（Smoke Test）。
+
+```bash
+node demo/verify_deployment.cjs
+```
+
+测试使用随机命名的独立 Compose 项目、临时端口和自动生成的凭据，构建镜像并检查两类边缘网关、浏览器登录与权限、WebSocket 遥测、设备读回、告警恢复和维护评估报告。随后重建容器，核对持久化数据及恢复后的实时遥测，最后仅清理本次测试资源。独立的 **Docker deployment** GitHub Actions 工作流会在推送和拉取请求时执行此验收。
+
 ## 协议与项目状态
 
 - [1.0 版通信协议说明](docs/protocol-v1.md)
@@ -241,4 +276,4 @@ GitHub Actions 运行相同的独立测试。BlueBird 适配器与指令执行�
 
 版本化云边通信协议支持独立的边缘端实现。可选适配器可与另行提供的 BlueBird 边缘运行程序及 SDK 对接。本仓库包含自主开发的云平台、适配器、SDK、模拟器及数据分析代码。
 
-Compose 部署已经通过全新镜像构建、服务启动、监控及管理 HTTP 访问、实时遥测、授权模拟泵站指令写入与读回，以及容器重建后数据和节点身份持久化的验收。下一阶段计划包括容器化部署自动验证、最终版本文档完善，以及更大规模的生产级验证。目前维护分析使用合成数据，真实故障预测与生产级规模验证仍是后续工作。
+Compose 部署已经通过自动化端到端冒烟测试，包括全新镜像构建、权限检查、实时遥测、模拟泵站指令写入与读回、告警生命周期及容器重建后的数据和节点身份持久化。**v1.0.0** 为第一个稳定的本地原型版本。版本历史见[更新记录](CHANGELOG.md)及[发布页面](https://github.com/zhao2132/edge-cloud-platform/releases)。当前维护评估基于合成数据及规则化分析证据，并非已经验证的故障预测模型。实际跨区域部署、生产环境安全加固及真实运行与故障数据验证仍是后续工作。

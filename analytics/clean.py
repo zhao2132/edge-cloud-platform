@@ -12,6 +12,7 @@ import sqlite3
 from uuid import UUID, uuid4
 
 from analytics.cleaning import PointPolicy, RawEvent, clean_point
+from analytics.run_clock import RunClock
 
 
 # Work is deliberately bounded per run. Large deployments should partition archives.
@@ -218,7 +219,8 @@ def clean_archive(archive, output, node_id, profile, *, device_id="101", origin=
                               ensure_ascii=False, sort_keys=True, allow_nan=False)
 
     run_id = str(uuid4())
-    started_at = datetime.now(timezone.utc).isoformat()
+    clock = RunClock.start()
+    started_at = clock.started_at
     summaries = []
     with closing(sqlite3.connect(raw_path.as_uri() + "?mode=ro", uri=True, timeout=10)) as source:
         source.execute("PRAGMA query_only = ON")
@@ -241,7 +243,7 @@ def clean_archive(archive, output, node_id, profile, *, device_id="101", origin=
                                          target=(node_id, device_id, point), start=start, before=before)
                     summaries.append(_write_point(destination, run_id, point, stream, cursor, result))
                 destination.execute("UPDATE cleaning_runs SET finished_at=? WHERE run_id=?",
-                                    (datetime.now(timezone.utc).isoformat(), run_id))
+                                    (clock.finished_at(), run_id))
     return CleaningRun(run_id, tuple(summaries))
 
 

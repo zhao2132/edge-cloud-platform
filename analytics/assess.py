@@ -4,7 +4,7 @@ import argparse
 from collections import Counter
 from contextlib import closing
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 import json
 import math
 from pathlib import Path
@@ -20,6 +20,7 @@ from analytics.analyze import (
 from analytics.clean import MAX_POINTS, _decimal_id, _unique_keys, _utc
 from analytics.cleaning import finite_number
 from analytics.health import HealthPointEvidence, HealthPolicy, assess_window
+from analytics.run_clock import RunClock
 from analytics.trend import PointTrendPolicy, WindowPolicy
 
 
@@ -300,7 +301,8 @@ def assess_archive(trend_db, output, profile, *, trend_run_id=None):
     policy = load_profile(profile)
     profile_json = _profile_json(policy)
     run_id = str(uuid4())
-    started_at = datetime.now(timezone.utc).isoformat()
+    clock = RunClock.start()
+    started_at = clock.started_at
     status_counts = Counter()
     first_warning = first_high_risk = None
 
@@ -343,7 +345,7 @@ def assess_archive(trend_db, output, profile, *, trend_run_id=None):
                     if latest.status == "HIGH_RISK" and first_high_risk is None:
                         first_high_risk = latest.window_before
                 destination.execute("UPDATE health_runs SET finished_at=? WHERE run_id=?",
-                                    (datetime.now(timezone.utc).isoformat(), run_id))
+                                    (clock.finished_at(), run_id))
     return HealthRun(run_id, trend_run["run_id"], trend_run["cleaning_run_id"], count,
                      {status: status_counts[status] for status in STATUSES}, latest, first_warning, first_high_risk)
 

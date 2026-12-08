@@ -43,6 +43,22 @@ docker compose up -d
 
 Cloud storage, node credentials, simulated pump state, access credentials and maintenance assessment databases live in named volumes. Normal `down` followed by `up -d` keeps them. The provisioning job verifies existing node identities instead of registering duplicate nodes. Keep the same Compose project name and configuration when reopening an existing deployment.
 
+## 自动化部署验收 · Automated deployment verification
+
+已安装 Node.js 22.12 或以上版本的开发环境，可从仓库根目录运行以下端到端冒烟测试（End-to-End Smoke Test）。测试使用真实的 Docker Engine 和 Compose。
+
+```sh
+node demo/verify_deployment.cjs
+```
+
+程序生成独立 Compose 项目名称、临时主机端口、测试身份及数据卷。它会构建镜像，启动五个服务，检查非 root 运行、浏览器资源、两个边缘节点的遥测及 WebSocket 订阅、管理员登录和权限、指令读回、阈值告警、独立维护评估，然后保留数据卷重建容器并核对持久化结果。最后仅清理本次生成的测试容器、网络、镜像及数据卷。不会读取现有部署的凭据或删除现有项目的数据卷。
+
+Run the command above with Node.js 22.12+ and a local Linux-container Docker engine. The test uses a disposable Compose project and temporary ports. It builds the image, exercises the real HTTP and WebSocket interfaces, checks authorization, device readback and alarm recovery, and then recreates the containers while preserving their volumes. It verifies persisted node IDs, keys, telemetry, receipts, alarms, simulator state and maintenance report before cleaning only the isolated test resources. A failed check returns a nonzero exit code. Generated credentials are kept out of test output.
+
+GitHub Actions 中的 `Docker deployment` 工作流复用同一个测试脚本，在 push、pull request 或手动触发时运行。本测试面向本地模拟部署的回归检查。
+
+The `Docker deployment` GitHub Actions workflow runs the same smoke test on pushes, pull requests and manual dispatches. It checks the local simulated deployment, independently of the unit and SDK test suite.
+
 ## 部署范围 · Deployment scope
 
 本 Compose 配置是可持久化的单机模拟部署方案，适用于本地开发、测试与作品展示。云平台依旧提供独立的节点和消费端鉴权。远程生产部署还需要配置 HTTPS/WSS、备份、服务监控、秘密管理及生产级容量验证。

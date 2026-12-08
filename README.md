@@ -2,6 +2,10 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
+[![CI](https://github.com/zhao2132/edge-cloud-platform/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zhao2132/edge-cloud-platform/actions/workflows/ci.yml) [![Docker deployment](https://github.com/zhao2132/edge-cloud-platform/actions/workflows/deployment.yml/badge.svg?branch=main)](https://github.com/zhao2132/edge-cloud-platform/actions/workflows/deployment.yml)
+
+[Version history](https://github.com/zhao2132/edge-cloud-platform/releases) · [Changelog](CHANGELOG.md)
+
 A protocol-driven industrial IoT platform built with FastAPI and SQLite that connects diverse edge devices through a common cloud API, supports authorized device control, and provides a reproducible data pipeline for maintenance analytics.
 
 **Python · FastAPI · SQLite · WebSocket · TypeScript · JavaScript · Docker Compose**
@@ -41,6 +45,28 @@ flowchart LR
 - **Containerized deployment:** a multi-stage image, a Compose-managed cloud service, two independently registered edge simulators, an isolated maintenance analytics service, and named volumes for persistent state and credentials.
 
 The pump and bicycle simulators share the cloud protocol and storage while maintaining distinct node identities and units. The platform is a local, working prototype with simulated measurements and control targets.
+
+## Product screenshots
+
+The following screens were captured from the running Compose deployment using simulated devices and synthetic maintenance data. The interface supports both English and Chinese.
+
+### Live monitoring and device control
+
+[<img src="docs/images/live-monitor.png" alt="Live monitoring and device control" width="880">](docs/images/live-monitor.png)
+
+Live temperature crosses the configured threshold after an authorized command. The command table shows the matching device readback and the resulting active alarm.
+
+### Node and access management
+
+[<img src="docs/images/management.png" alt="Node and access management" width="880">](docs/images/management.png)
+
+Administrator view of configurable alarm thresholds, command review and scoped viewer/operator API keys.
+
+### Independent maintenance analytics
+
+[<img src="docs/images/maintenance.png" alt="Independent maintenance analytics" width="880">](docs/images/maintenance.png)
+
+A health assessment window classified as high risk (18/100), with time-aligned sensor trends, point-level evidence and data quality information from the reproducible synthetic scenario.
 
 ## Run with Docker Compose (recommended)
 
@@ -213,9 +239,10 @@ Measurements were taken on a single WSL host with 16 logical CPUs, one Uvicorn s
 | `simulator` | Independent pump and bicycle edge implementations |
 | `analytics` | Synthetic data, archive, cleaning, trend analysis and equipment health assessment |
 | `consumers` | Independent alarm consumer |
-| `demo` | Local launchers, concurrent ingestion benchmarks, benchmark reports and integration tests |
+| `demo` | Local launchers, ingestion benchmarks, benchmark reports, deployment smoke test and integration tests |
 | `deployment` | Persistent container initialization, node provisioning and service launchers |
 | `Dockerfile`, `compose.yaml` | Multi-stage runtime image and Compose services, networks and named volumes |
+| `.github/workflows` | Standalone code/SDK tests and end-to-end Docker deployment verification |
 
 ## Verification
 
@@ -231,6 +258,14 @@ PYTHONPATH=.:cloud:sdk/python/src cloud/.venv/bin/python -m pytest -q -rs \
 
 GitHub Actions runs the same standalone tests. The BlueBird bridge and command worker tests require a separately authorized BlueBird SDK and are skipped when it is unavailable. The simulator, cloud, SDK interoperability and data pipeline tests use isolated resources.
 
+With Docker Engine, Compose v2 and Node.js 22.12+, run the real deployment smoke test:
+
+```bash
+node demo/verify_deployment.cjs
+```
+
+The test uses its own randomly named Compose project, temporary ports and generated credentials. It builds the image, checks both edge gateways, browser login and authorization, WebSocket telemetry, device readback, alarm recovery and the maintenance report. It then recreates the containers, verifies persisted state and resumed live data, and removes only its test resources. The separate **Docker deployment** GitHub Actions workflow runs this check on pushes and pull requests.
+
 ## Protocol and project status
 
 - [Version 1.0 protocol specification](docs/protocol-v1.md)
@@ -241,4 +276,4 @@ GitHub Actions runs the same standalone tests. The BlueBird bridge and command w
 
 The versioned edge-cloud protocol supports independent edge implementations. An optional adapter integrates with the separately supplied BlueBird edge runtime and SDK. This repository contains the independently developed cloud platform, adapter, SDKs, simulators and analytics code.
 
-The Compose deployment has been verified through a fresh image build, startup, monitoring and management HTTP access, live telemetry, authorized simulated pump writes and readback, and container recreation with persistent data and identities. Next milestones are automated container deployment verification, final release documentation and larger-scale production validation. Current maintenance data is synthetic. Failure forecasting and production-scale evaluation are future work.
+The Compose deployment has passed the automated end-to-end smoke test, including a fresh image build, authorization, live telemetry, simulated pump writes and readback, alarm lifecycle, and container recreation with persistent data and identities. Version **v1.0.0** is the first stable local prototype milestone. See the [changelog](CHANGELOG.md) and [releases](https://github.com/zhao2132/edge-cloud-platform/releases) for the version history. The current maintenance assessment is based on synthetic data and rule-based evidence, not a validated failure forecasting model. Live multi-site deployment, production security hardening and validation using real operating/failure data are future work.
