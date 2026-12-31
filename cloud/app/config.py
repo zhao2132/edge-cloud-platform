@@ -15,6 +15,7 @@ class Settings:
     database_path: Path = ROOT / "data" / "cloud.sqlite3"
     offline_after_seconds: int = 90
     stream_allowed_origins: tuple[str, ...] = ('http://127.0.0.1:18000', 'http://localhost:18000')
+    timescale_dsn: str | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if len(self.admin_token) < 32:
@@ -24,6 +25,8 @@ class Settings:
             )
         if self.offline_after_seconds < 1:
             raise ValueError("CLOUD_OFFLINE_AFTER_SECONDS must be positive.")
+        if self.timescale_dsn is not None and not self.timescale_dsn.strip():
+            raise ValueError("CLOUD_TIMESCALE_DSN must be set or omitted.")
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -35,6 +38,7 @@ class Settings:
         return cls(
             admin_token=values.get("CLOUD_ADMIN_TOKEN") or "",
             database_path=db_path,
+            timescale_dsn=values.get("CLOUD_TIMESCALE_DSN"),
             offline_after_seconds=int(values.get("CLOUD_OFFLINE_AFTER_SECONDS") or "90"),
             stream_allowed_origins=tuple(origin.strip() for origin in
                 values.get('CLOUD_STREAM_ALLOWED_ORIGINS', 'http://127.0.0.1:18000,http://localhost:18000').split(',')

@@ -12,14 +12,11 @@ from time import monotonic
 
 from app.database import open_connection
 from app.telemetry_store import SampleConflict, insert_reading, prepare_reading
+from app.timeseries import TelemetryUnavailable
 
 
 logger = logging.getLogger(__name__)
 _STOP = object()
-
-
-class TelemetryUnavailable(RuntimeError):
-    """The writer cannot accept or durably acknowledge this sample."""
 
 
 @dataclass(frozen=True)
@@ -32,7 +29,7 @@ def _safe_error(error):
     # Do not include SQL errors or telemetry values in the client response.
     if isinstance(error, SampleConflict):
         return SampleConflict()
-    if isinstance(error, sqlite3.OperationalError):
+    if isinstance(error, (sqlite3.OperationalError, TelemetryUnavailable)):
         return TelemetryUnavailable("Telemetry storage is temporarily unavailable.")
     return RuntimeError("Telemetry write failed.")
 

@@ -54,6 +54,19 @@
           </div>
           <p id="source-status" class="note" role="status"></p>
         </section>
+        <section id="storage-panel" aria-labelledby="storage-title" hidden>
+          <h2 id="storage-title" data-zh="遥测历史存储" data-en="Telemetry storage">遥测历史存储</h2>
+          <div class="storage-backend"><strong id="storage-name"></strong>
+            <span id="storage-state" class="badge" role="status"></span>
+          </div>
+          <div id="storage-queue" hidden>
+            <label for="storage-progress" data-zh="待归档读数" data-en="Pending readings">待归档读数</label>
+            <span id="storage-count"></span>
+            <progress id="storage-progress" max="100000" value="0"></progress>
+            <p class="note" id="storage-watermark"></p>
+          </div>
+          <p class="note" id="storage-message"></p>
+        </section>
         <section id="key-shortcut" hidden><a href="#keys-panel" data-zh="接入密钥" data-en="API keys">接入密钥</a></section>
         <section id="unknown-shortcut" hidden><a href="#unknown-panel" data-zh="指令复核" data-en="Command review">指令复核</a></section>
       </aside>

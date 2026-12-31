@@ -12,6 +12,12 @@
 #session-status { margin: 0 0 14px; }
 #session-status:empty, .feedback:empty { display: none; }
 #workspace .sidebar { display: block; }
+.storage-backend, #storage-queue { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; justify-content: space-between; margin-top: 12px; }
+.storage-backend strong { font-size: 14px; }
+#storage-count { font: 12px var(--mono); }
+#storage-progress { width: 100%; height: 7px; accent-color: var(--blue); }
+#storage-watermark { margin: 0; }
+#storage-message:empty, #storage-queue[hidden] { display: none; }
 .controls { display: grid; gap: 8px; margin-top: 16px; }
 .controls button, #login { margin-top: 8px; }
 .rule-content { padding: 0 clamp(16px, 2vw, 28px) 22px; }

@@ -14,6 +14,11 @@ const env = Object.fromEntries(Object.entries(process.env)
   .filter(([key]) => !key.startsWith("COMPOSE_")));
 env.COMPOSE_PROJECT_NAME = PROJECT;
 env.COMPOSE_DISABLE_ENV_FILE = "1";
+const timescale = process.argv.includes("--timescale");
+if (timescale) {
+  env.TIMESCALE_ADMIN_PASSWORD = randomBytes(36).toString("hex");
+  env.TIMESCALE_APP_PASSWORD = randomBytes(36).toString("hex");
+}
 
 const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 let ownsProject = false;
@@ -45,7 +50,9 @@ function docker(args, { visible = false, timeout = 60000, label = args[0] } = {}
 
 function compose(args, options = {}) {
   return docker(["compose", "-p", PROJECT, "--project-directory", REPO,
-    "-f", path.join(REPO, "compose.yaml"), ...args], { label: "compose " + args[0], ...options });
+    "-f", path.join(REPO, "compose.yaml"),
+    ...(timescale ? ["-f", path.join(REPO, "compose.timescale.yaml")] : []),
+    ...args], { label: "compose " + args[0], ...options });
 }
 
 async function freePort() {
@@ -117,6 +124,32 @@ async function request(base, route, { token, headers = {}, body, method, status,
   if (response.status === 204) return null;
   return response.headers.get("content-type")?.includes("application/json")
     ? response.json() : response.text();
+}
+
+async function checkTimeSeries(base, viewer, pump, first, admin) {
+  const status = () => request(base, "/api/management/history-storage", { headers: admin });
+  const archived = () => Number(compose(["exec", "-T", "timescale", "psql", "-qAt",
+    "-U", "postgres", "-d", "edgecloud", "-c",
+    "SELECT count(*) FROM edge_history.telemetry WHERE record_id >= 1"]));
+  await poll(() => archived() > 0, "first TimescaleDB batch");
+  const before = archived();
+  compose(["stop", "timescale"]);
+  try {
+    await poll(async () => {
+      const state = await status();
+      return !state.available && state.pending >= 4;
+    }, "staged samples during archive outage");
+    await request(base, "/api/v1/nodes/" + pump + "/telemetry/history", { token: viewer, status: 503 });
+  } finally {
+    compose(["start", "timescale"]);
+  }
+  await poll(async () => {
+    const state = await status();
+    return state.available && state.pending < 4 && archived() >= before + 4;
+  }, "archive reconnection", { ready: true });
+  const page = await request(base, "/api/v1/nodes/" + pump + "/telemetry/history?limit=1", { token: viewer });
+  verify(isDeepStrictEqual(page.events[0], first), "Archived event changed during recovery.");
+  pass("TimescaleDB outage stages samples, rejects incomplete history and resumes after restart");
 }
 
 function readAccess() {
@@ -350,6 +383,9 @@ async function run() {
   pass("pump and bicycle protocols, web assets and real WebSocket subscriptions");
 
   const admin = await signIn(base, access);
+  const storage = await request(base, "/api/management/history-storage", { headers: admin });
+  verify(storage.backend === (timescale ? "timescaledb" : "sqlite") && storage.available,
+    "The management website reported the wrong history store.");
   const operatorBody = {
     name: "Compose smoke operator", role: "operator",
     grants: [{ node_id: initial.pump, collector_id: "101", tag_id: "1001", can_write: true }],
@@ -374,6 +410,7 @@ async function run() {
     { token: viewer });
   verify(firstHistory.events.length === 1, "Persistent history is missing.");
   pass("authorized device write, physical simulator readback and threshold alarm");
+  if (timescale) await checkTimeSeries(base, viewer, initial.pump, firstHistory.events[0], admin);
 
   // Re-create the containers, keeping the original named volumes.
   const backlog = await interruptCloud();
@@ -444,7 +481,8 @@ async function main() {
     if (ownsProject) {
       try { compose(["ps", "-a"], { visible: true }); } catch {}
       // Service startup logs are intentionally credential-free.
-      try { compose(["logs", "--tail", "40"], { visible: true }); } catch {}
+      try { compose(["logs", "--tail", "40", "cloud", "provision", "pump", "bike", "maintenance"],
+        { visible: true }); } catch {}
     }
   } finally {
     try { cleanup(); }

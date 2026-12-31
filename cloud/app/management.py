@@ -18,6 +18,7 @@ from app.database import connect
 from app.keys_api import install_key_views
 from app.models import DeviceId, NodeView
 from app.resource_scope import normalize_filter
+from app.timeseries import history_status
 
 
 PREFIX = "/api/management"
@@ -34,6 +35,14 @@ class SessionView(BaseModel):
     username: str
     role: Role
     csrf_token: str
+
+
+class HistoryStorageView(BaseModel):
+    backend: Literal["sqlite", "timescaledb"]
+    available: bool
+    pending: int
+    capacity: int | None
+    archived_through: str | None
 
 
 class PointView(BaseModel):
@@ -178,6 +187,10 @@ def install_management_routes(application: FastAPI, node_view) -> None:
     def who_am_i(session: Session):
         return session_view(session)
 
+    @router.get("/history-storage", response_model=HistoryStorageView, dependencies=[Depends(read_admin)])
+    def history_storage(request: Request):
+        return history_status(request.app.state.settings)
+
     @router.post("/logout", status_code=204)
     def sign_out(request: Request, response: Response,
                  session: Annotated[accounts.BrowserSession, Depends(write_session)]):
@@ -257,20 +270,28 @@ def install_management_routes(application: FastAPI, node_view) -> None:
             node = str(node_id)
             # List all observed or configured points; a busy point cannot crowd out an idle one.
             rows = db.execute(f"""
-                WITH latest AS (
-                    SELECT collector_id, tag_id, MAX(record_id) AS latest_id FROM telemetry
-                    WHERE node_id=? AND ({scope}) GROUP BY collector_id, tag_id
+                WITH candidates AS (
+                    SELECT collector_id, tag_id, record_id, name, unit FROM telemetry
+                    WHERE node_id=? AND ({scope})
+                    UNION ALL
+                    SELECT collector_id, tag_id, record_id, name, unit FROM history_points
+                    WHERE node_id=? AND ({scope})
+                ), latest AS (
+                    SELECT collector_id, tag_id, name, unit FROM (
+                        SELECT *, ROW_NUMBER() OVER (
+                            PARTITION BY collector_id,tag_id ORDER BY record_id DESC) AS rank
+                        FROM candidates
+                    ) WHERE rank=1
                 ), known AS (
                     SELECT collector_id, tag_id FROM latest UNION
                     SELECT collector_id, tag_id FROM alarm_rules WHERE node_id=? AND ({scope})
                 )
-                SELECT k.collector_id AS device_id, k.tag_id AS point_id, t.name,
-                       COALESCE(t.unit, r.unit) AS unit
+                SELECT k.collector_id AS device_id, k.tag_id AS point_id, l.name,
+                       COALESCE(l.unit, r.unit) AS unit
                 FROM known k LEFT JOIN latest l USING(collector_id, tag_id)
-                LEFT JOIN telemetry t ON t.record_id=l.latest_id
                 LEFT JOIN alarm_rules r ON r.node_id=? AND r.collector_id=k.collector_id AND r.tag_id=k.tag_id
                 ORDER BY length(k.collector_id), k.collector_id, length(k.tag_id), k.tag_id
-                """, (node, *args, node, *args, node))
+                """, (node, *args, node, *args, node, *args, node))
             return [dict(row) for row in rows]
 
     install_key_views(router, read_admin, write_admin)

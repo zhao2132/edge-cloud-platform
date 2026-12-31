@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from app.database import connect
 from app.alarm_store import evaluate_reading
 from app.resource_scope import normalize_filter, point_filter, require_access
+from app.timeseries import MAX_PENDING, TelemetryUnavailable, fingerprint, snapshot
 
 
 class SampleConflict(Exception):
@@ -27,6 +28,7 @@ def prepare_reading(node_id, body, *, sample_id=None):
 
 def insert_reading(db, prepared):
     """Insert one reading and its alarm changes inside the caller's transaction."""
+    state = db.execute("SELECT pending,trimmed_through FROM history_state").fetchone()
     if prepared["sample_id"] is not None:
         previous = db.execute("""SELECT * FROM telemetry
             WHERE node_id=:node_id AND sample_id=:sample_id""", prepared).fetchone()
@@ -35,6 +37,17 @@ def insert_reading(db, prepared):
             if any(previous[key] != value for key, value in prepared.items() if key != "received_at"):
                 raise SampleConflict()
             return dict(previous)
+        if state and state["trimmed_through"]:
+            receipt = db.execute("""SELECT * FROM history_receipts
+                WHERE node_id=:node_id AND sample_id=:sample_id""", prepared).fetchone()
+            if receipt is not None:
+                if fingerprint(prepared) != receipt["fingerprint"]:
+                    raise SampleConflict()
+                return dict(prepared, record_id=receipt["record_id"], received_at=receipt["received_at"])
+    if state:
+        if state["pending"] >= MAX_PENDING:
+            raise TelemetryUnavailable("History queue is full.")
+        db.execute("UPDATE history_state SET pending=pending+1")
     cursor = db.execute('''INSERT INTO telemetry
         (node_id,collector_id,tag_id,name,value_json,quality,observed_at,received_at,unit,sample_id)
         VALUES (:node_id,:collector_id,:tag_id,:name,:value_json,:quality,:observed_at,:received_at,:unit,:sample_id)''',
@@ -69,10 +82,10 @@ def require_node_exists(db, node_id):
 def query_readings(settings, principal, node_id, limit, collector_id=None, tag_id=None):
     clause, args = reading_filter(principal, node_id, collector_id, tag_id)
     with connect(settings.database_path) as db:
+        db.execute('BEGIN')
         require_node_exists(db, node_id)
-        return [dict(row) for row in db.execute(
-            f'SELECT * FROM telemetry WHERE node_id=? AND {clause} ORDER BY record_id DESC LIMIT ?',
-            [str(node_id), *args, limit])]
+        with snapshot(db, settings) as history:
+            return history.page(f'node_id=? AND {clause}', [str(node_id), *args], limit, newest=True)
 
 
 def query_history(settings, principal, node_id, limit, after, through=None,
@@ -93,24 +106,22 @@ def query_history(settings, principal, node_id, limit, after, through=None,
         require_node_exists(db, node_id)
         scoped_where = f'node_id=? AND {clause}'
         scoped_args = [str(node_id), *args]
-        latest = db.execute(
-            f'SELECT MAX(record_id) FROM telemetry WHERE {scoped_where}', scoped_args).fetchone()[0] or 0
-        if through is None:
-            through = latest
-        if not 0 <= after <= through <= latest:
-            raise HTTPException(422, 'Cursor outside authorized history')
+        with snapshot(db, settings) as history:
+            latest = history.maximum(scoped_where, scoped_args)
+            if through is None:
+                through = latest
+            if not 0 <= after <= through <= latest:
+                raise HTTPException(422, 'Cursor outside authorized history')
 
-        page_where = f'{scoped_where} AND record_id>? AND record_id<=?'
-        page_args = [*scoped_args, after, through]
-        if start is not None:
-            page_where += ' AND observed_at>=?'
-            page_args.append(start)
-        if end is not None:
-            page_where += ' AND observed_at<?'
-            page_args.append(end)
-        rows = [dict(row) for row in db.execute(
-            f'SELECT * FROM telemetry WHERE {page_where} ORDER BY record_id LIMIT ?',
-            [*page_args, limit + 1])]
+            page_where = f'{scoped_where} AND record_id>? AND record_id<=?'
+            page_args = [*scoped_args, after, through]
+            if start is not None:
+                page_where += ' AND observed_at>=?'
+                page_args.append(start)
+            if end is not None:
+                page_where += ' AND observed_at<?'
+                page_args.append(end)
+            rows = history.page(page_where, page_args, limit + 1)
     has_more = len(rows) > limit
     rows = rows[:limit]
     # Skip filtered-out records only once the entire bounded window is exhausted.

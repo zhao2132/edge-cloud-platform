@@ -135,6 +135,9 @@ def live_batch(path, targets, cursor):
     # idle subscriptions repeatedly scan all intervening unauthorized records.
     with connect(path) as database:
         database.execute("BEGIN")
+        frontier = database.execute("SELECT trimmed_through FROM history_state").fetchone()
+        if frontier and cursor < frontier[0]:
+            raise StreamFailure("STREAM_GAP", "Live cache expired; catch up via history.", 1013)
         high = database.execute("SELECT COALESCE(MAX(record_id), 0) FROM telemetry").fetchone()[0]
         clauses = " OR ".join("(node_id=? AND collector_id=? AND tag_id=?)" for _ in targets)
         parameters = [cursor, high]

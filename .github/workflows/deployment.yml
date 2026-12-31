@@ -10,7 +10,11 @@ permissions:
 
 jobs:
   compose-smoke:
-    name: Build, deploy and verify persistence
+    name: Build, deploy and verify persistence (${{ matrix.history }})
+    strategy:
+      fail-fast: false
+      matrix:
+        history: [sqlite, timescale]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -22,5 +26,17 @@ jobs:
         run: |
           docker version
           docker compose version
+      - uses: actions/setup-python@v5
+        if: matrix.history == 'timescale'
+        with:
+          python-version: '3.12'
+      - name: Verify migration and interrupted archive commits
+        if: matrix.history == 'timescale'
+        env:
+          PYTHONPATH: .:cloud
+          RUN_TIMESCALE_TESTS: '1'
+        run: |
+          python -m pip install -r cloud/requirements-dev.txt
+          python -m pytest -q cloud/tests/test_timeseries.py
       - name: Run isolated end-to-end deployment test
-        run: node demo/verify_deployment.cjs
+        run: node demo/verify_deployment.cjs ${{ matrix.history == 'timescale' && '--timescale' || '' }}

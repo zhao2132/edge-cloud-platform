@@ -6,9 +6,9 @@
 
 [Version history](https://github.com/zhao2132/edge-cloud-platform/releases) · [Changelog](CHANGELOG.md)
 
-A protocol-driven industrial IoT platform built with FastAPI and SQLite that connects diverse edge devices through a common cloud API, supports authorized device control, and provides a reproducible data pipeline for maintenance analytics.
+A FastAPI platform that connects industrial gateways, a bicycle simulator and an emulated ESP32-C3 through one device protocol. It supports authorized remote control, offline delivery, time-series history and reproducible maintenance analytics.
 
-**Python · FastAPI · SQLite · WebSocket · TypeScript · JavaScript · Docker Compose**
+**Python · FastAPI · PostgreSQL / TimescaleDB · SQLite · WebSocket · TypeScript · JavaScript · Docker Compose**
 
 ## Architecture
 
@@ -16,10 +16,13 @@ A protocol-driven industrial IoT platform built with FastAPI and SQLite that con
 flowchart LR
     I["Industrial pump simulator"] <-->|"v1 telemetry / commands"| C["FastAPI cloud"]
     B["Bicycle gateway simulator"] -->|"v1 telemetry"| C
+    Q["ESP32-C3 / MicroPython in QEMU"] <-->|"Serial gateway"| C
     E["BlueBird edge runtime"] <-->|"Optional SDK adapter"| C
     C -->|"Telemetry writes"| W["Bounded queue / group commit"]
     W --> S[("SQLite")]
-    S -->|"History / live data"| C
+    S -->|"Live data / pending readings"| C
+    S -->|"Checkpointed batches"| P[("Optional TimescaleDB")]
+    P -->|"Archived history"| C
     C <-->|"REST / WebSocket"| M["Bilingual monitor and management"]
     C <-->|"Python / TypeScript SDK"| X["External consumers"]
     C -->|"Paged telemetry history"| A["Independent archive"]
@@ -34,6 +37,7 @@ flowchart LR
 
 ## Implemented capabilities
 
+- **Time-series history** with [TimescaleDB](docs/deployment.md#timescale), partitioning by observation time, resumable SQLite migration, scoped pagination across archived and pending records, and an administrator view of backlog and connection status.
 - **Device integration:** registered node identities, authenticated telemetry ingestion, heartbeat-based availability, a versioned protocol, and independent industrial and bicycle gateways.
 - **Offline telemetry:** the pump, bicycle and optional BlueBird bridge persist readings locally, then replay unacknowledged samples in order. The [v1 upload protocol](docs/protocol-v1.md) uses per-node sample IDs to return the original receipt after a lost response.
 - **Device control:** scoped write commands, unique command IDs, durable edge receipts, readback verification, and administrator review of unknown execution outcomes.
@@ -102,6 +106,19 @@ docker compose up -d
 ```
 
 The ordinary stop and restart sequence retains named volumes in the same Compose project, including cloud records, node identities, both telemetry queues, simulated pump state and receipts, initial access credentials, and the completed maintenance assessment. Reserve `docker compose down -v` for intentional deletion of those volumes. Both published browser ports bind to the host loopback interface by default. See [deployment details](docs/deployment.md) for port configuration, credential handling and deployment scope.
+
+## Run with TimescaleDB
+
+For a **separate deployment** with PostgreSQL 17 and TimescaleDB, run these commands from the repository root with both browser ports free. Wait for `provision` to exit successfully before the last command. The default quick start and local demos continue to use SQLite alone.
+
+```bash
+python3 deployment/init_timescale.py
+docker compose -p edge-ts --env-file cloud/data/.env.timescale -f compose.yaml -f compose.timescale.yaml up -d --build
+docker compose -p edge-ts --env-file cloud/data/.env.timescale -f compose.yaml -f compose.timescale.yaml ps -a
+docker compose -p edge-ts --env-file cloud/data/.env.timescale -f compose.yaml -f compose.timescale.yaml run --rm --no-deps provision python -m deployment.provision --show-access
+```
+
+Keep the printed credentials private. Sign in to [Management](http://127.0.0.1:18080/manage/) as administrator and check **Telemetry storage**. The database has no published port. For an existing deployment, back up the volumes before enabling the overlay. See [migration, recovery and verification](docs/deployment.md#timescale).
 
 ## Run locally without Docker
 
@@ -252,7 +269,7 @@ Measurements were taken on a single WSL host with 16 logical CPUs, one Uvicorn s
 | `apps/monitor` | Bilingual monitoring and management pages |
 | `apps/maintenance` | Bilingual equipment health and maintenance analytics dashboard |
 | `sdk` | Python and TypeScript consumer SDKs and interoperability tests |
-| `simulator` | Independent pump and bicycle edge implementations |
+| `simulator` | Pump and bicycle gateways, ESP32-C3 firmware and serial gateway |
 | `analytics` | Synthetic data, archive, cleaning, trend analysis and equipment health assessment |
 | `consumers` | Independent alarm consumer |
 | `demo` | Local launchers, ingestion benchmarks, benchmark reports, deployment smoke test and integration tests |

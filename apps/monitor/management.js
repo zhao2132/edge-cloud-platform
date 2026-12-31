@@ -17,6 +17,7 @@ let nodeId = "";
 let point;
 let generation = 0;
 let timer;
+let storageTimer;
 let saving = false;
 let lastIncidents;
 const keys = installKeyManager({
@@ -78,6 +79,7 @@ function options(id, entries, empty, preferred) {
 
 function signedOut(text = "", outcome = "") {
   session = undefined;
+  clearStorage();
   review.selectNode(undefined);
   keys.setSession(undefined);
   nodes = [];
@@ -250,8 +252,54 @@ async function loadPoint() {
   }
 }
 
+function clearStorage() {
+  clearTimeout(storageTimer);
+  el("storage-panel").hidden = el("storage-queue").hidden = true;
+  for (const id of ["storage-name", "storage-state", "storage-count", "storage-watermark", "storage-message"]) {
+    message(id);
+  }
+  el("storage-progress").value = 0;
+}
+
+async function pollStorage(account) {
+  if (account !== session || account.role !== "admin") return;
+  try {
+    const status = await request("/history-storage");
+    if (account !== session) return;
+    const remote = status.backend === "timescaledb";
+    const full = remote && status.pending >= status.capacity;
+    el("storage-panel").hidden = false;
+    message("storage-name", remote ? "TimescaleDB" : "SQLite");
+    el("storage-state").dataset.state = !status.available || full ? "error" : "connected";
+    message("storage-state", full ? label("队列已满", "Queue full")
+      : status.available ? label("可用", "Available") : label("连接中断", "Disconnected"));
+    el("storage-queue").hidden = !remote;
+    if (remote) {
+      el("storage-progress").max = status.capacity;
+      el("storage-progress").value = Math.min(status.pending, status.capacity);
+      message("storage-count", () => [status.pending, status.capacity].map(n => n.toLocaleString(currentLocale())).join(" / "));
+      message("storage-watermark", status.archived_through === "0" ? label("暂无已归档读数", "No archived readings yet")
+        : () => t("已归档至事件 ", "Archived through event ") + status.archived_through);
+    }
+    message("storage-message", full ? label("新读数暂缓接收，边缘端稍后重试。", "New readings are paused. Gateways will retry.")
+      : !status.available ? label("读数保存在本地，连接恢复后自动补传。", "Readings are queued locally until the connection recovers.") : "");
+    if (!remote) return;
+  } catch (error) {
+    if (account !== session) return;
+    if (error.status === 401) return signedOut(expired, "error");
+    clearStorage();
+    if (error.status === 403) return;
+    el("storage-panel").hidden = false;
+    el("storage-state").dataset.state = "error";
+    message("storage-state", label("状态未知", "Status unknown"));
+  }
+  if (account === session) storageTimer = setTimeout(() => void pollStorage(account), 5000);
+}
+
 async function signedIn(info) {
   session = info;
+  clearStorage();
+  if (info.role === "admin") void pollStorage(info);
   keys.setSession(info);
   message("session-status");
   message("identity", () => info.username + " · " + roleNames[info.role]());

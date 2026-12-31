@@ -26,6 +26,7 @@ from app.monitor import install_monitor_routes
 from app.realtime import install_realtime_routes
 from app.telemetry_store import advance_last_seen, query_readings
 from app.telemetry_writer import TelemetryUnavailable, TelemetryWriter
+from app.timeseries import history_service
 from app.commands_api import install_command_routes
 from app.database import connect, initialize
 from app.models import (
@@ -96,7 +97,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         initialize(application.state.settings.database_path)
         initialize_alarms(application.state.settings.database_path)
         initialize_accounts(application.state.settings.database_path)
-        with TelemetryWriter(application.state.settings.database_path) as writer:
+        config = application.state.settings
+        with history_service(config), TelemetryWriter(config.database_path) as writer:
             application.state.telemetry_writer = writer
             yield
 

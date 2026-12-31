@@ -4,6 +4,7 @@ pydantic==2.14.3
 uvicorn==0.54.0
 websockets==17.4
 python-dotenv==1.2.4
+psycopg[binary]==3.3.11
 
 # Transitive dependencies / 上述库需要的间接依赖。
 annotated-doc==0.0.6

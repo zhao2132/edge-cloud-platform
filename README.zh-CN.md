@@ -6,9 +6,9 @@
 
 [版本历史](https://github.com/zhao2132/edge-cloud-platform/releases) · [更新记录（英文）](CHANGELOG.md)
 
-这是一个基于版本化通信协议的工业物联网（Industrial IoT）平台，采用 FastAPI 和 SQLite，通过统一的云端 API 接入不同边缘设备，支持经过授权的设备控制，并提供可复现的维护分析数据处理流程。
+这是一个基于 FastAPI 的工业物联网平台。工业网关、共享单车模拟器和仿真的 ESP32-C3 使用统一的设备协议接入，支持授权远程控制、断网续传、时序历史查询和可复现的设备维护分析。
 
-**Python · FastAPI · SQLite · WebSocket · TypeScript · JavaScript · Docker Compose**
+**Python · FastAPI · PostgreSQL / TimescaleDB · SQLite · WebSocket · TypeScript · JavaScript · Docker Compose**
 
 ## 系统架构
 
@@ -16,10 +16,13 @@
 flowchart LR
     I["工业泵站模拟器"] <-->|"v1 遥测上报 / 指令"| C["FastAPI 云平台"]
     B["共享单车网关模拟器"] -->|"v1 遥测上报"| C
+    Q["ESP32-C3 / QEMU 中的 MicroPython"] <-->|"串口网关"| C
     E["BlueBird 边缘运行程序"] <-->|"可选 SDK 适配器"| C
     C -->|"遥测写入"| W["有界队列 / 批量提交"]
     W --> S[("SQLite")]
-    S -->|"历史 / 实时数据"| C
+    S -->|"实时数据 / 待归档读数"| C
+    S -->|"按进度分批归档"| P[("可选 TimescaleDB")]
+    P -->|"历史数据"| C
     C <-->|"REST / WebSocket"| M["双语监控与管理界面"]
     C <-->|"Python / TypeScript SDK"| X["外部消费系统"]
     C -->|"分页历史遥测"| A["独立数据归档"]
@@ -34,6 +37,7 @@ flowchart LR
 
 ## 已实现功能
 
+- **时序历史存储（Time-Series History）** 使用 [TimescaleDB](docs/deployment.md#timescale) 按观测时间分区，支持从 SQLite 断点迁移和按授权范围跨库分页查询。管理员可查看连接状态与待归档读数。
 - **设备接入（Device Integration）：** 节点身份注册、经过鉴权的遥测数据上报、基于心跳的在线状态判断、版本化接入协议，以及独立的工业泵站网关和共享单车网关。
 - **断网续传（Store and Forward）** 泵站、单车和可选的 BlueBird 适配器先把读数写入本地队列，恢复连接后按顺序补传。[上报协议](docs/protocol-v1.md)使用节点身份和采样编号识别重发。回执丢失时，云端返回原记录的回执。
 - **设备控制（Device Control）：** 限定授权范围的写入指令、唯一指令编号、边缘端持久化执行回执、读回验证，以及由管理员审核执行结果未知的指令。
@@ -102,6 +106,19 @@ docker compose up -d
 ```
 
 普通停止、重启流程会保留同一 Compose 项目的命名数据卷，包括云端记录、节点身份、两个节点的遥测待发队列、模拟泵站状态和回执、初始访问凭据，以及已完成的维护分析报告。仅在明确需要删除这些数据卷时使用 `docker compose down -v`。两个浏览器访问端口默认仅绑定至主机回环地址。端口配置、凭据管理和部署范围详见[容器化部署说明](docs/deployment.md)。
+
+## 使用 TimescaleDB 运行
+
+如需**新建一套独立部署**体验 PostgreSQL 17 和 TimescaleDB，请在仓库根目录执行以下命令，确保两个网页端口空闲。等 `provision` 正常退出后再执行最后一条命令。上方的快速启动方式和本地演示仍默认使用 SQLite。
+
+```bash
+python3 deployment/init_timescale.py
+docker compose -p edge-ts --env-file cloud/data/.env.timescale -f compose.yaml -f compose.timescale.yaml up -d --build
+docker compose -p edge-ts --env-file cloud/data/.env.timescale -f compose.yaml -f compose.timescale.yaml ps -a
+docker compose -p edge-ts --env-file cloud/data/.env.timescale -f compose.yaml -f compose.timescale.yaml run --rm --no-deps provision python -m deployment.provision --show-access
+```
+
+请妥善保管终端显示的凭据。用管理员账号登录[管理页](http://127.0.0.1:18080/manage/)，查看「遥测历史存储」。数据库不向宿主机开放端口。如需升级已有部署，请先备份数据卷，详见[迁移、恢复和验收说明](docs/deployment.md#timescale)。
 
 ## 不使用 Docker 的本地运行方式
 
@@ -252,7 +269,7 @@ cloud/.venv/bin/python demo/benchmark.py \
 | `apps/monitor` | 双语监控和管理页面 |
 | `apps/maintenance` | 双语设备健康及维护分析看板 |
 | `sdk` | Python 与 TypeScript 消费端 SDK 及互操作性测试 |
-| `simulator` | 独立的泵站和共享单车边缘端实现 |
+| `simulator` | 泵站和共享单车网关、ESP32-C3 固件与串口网关 |
 | `analytics` | 合成数据、归档、清洗、趋势分析及设备健康评估程序 |
 | `consumers` | 独立告警消费程序 |
 | `demo` | 本地启动器、并发写入基准测试、测试报告、部署冒烟测试及集成测试 |

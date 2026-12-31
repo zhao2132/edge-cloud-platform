@@ -69,8 +69,11 @@ def set_rule(db, node_id, device_id, point_id, *, high, recovery, unit):
             raise ActiveIncidentConflict("Changing a rule requires its active incident to recover first.")
     # Telemetry timestamps are stored as UTC ISO strings by both ingestion routes. A duplicate
     # of a sample received before configuration must not suddenly open a new incident.
-    latest = db.execute(f"""SELECT MAX(observed_at) FROM telemetry WHERE {TARGET} AND unit=?
-        AND quality='NORMAL' AND json_type(value_json) IN ('integer','real')""", (*target, unit)).fetchone()[0]
+    latest = db.execute(f"""SELECT MAX(observed_at) FROM (
+        SELECT MAX(observed_at) AS observed_at FROM telemetry WHERE {TARGET} AND unit=?
+        AND quality='NORMAL' AND json_type(value_json) IN ('integer','real')
+        UNION ALL SELECT observed_at FROM history_numeric WHERE {TARGET} AND unit=?
+        )""", (*target, unit, *target, unit)).fetchone()[0]
     db.execute("""INSERT INTO alarm_rules
         (node_id,collector_id,tag_id,high_json,recovery_json,unit,last_observed_at)
         VALUES(?,?,?,?,?,?,?) ON CONFLICT(node_id,collector_id,tag_id) DO UPDATE SET

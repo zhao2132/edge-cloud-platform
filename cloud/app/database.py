@@ -149,3 +149,21 @@ def initialize(path: Path) -> None:
                            "ON telemetry(node_id, sample_id) WHERE sample_id IS NOT NULL")
         connection.execute("CREATE INDEX IF NOT EXISTS telemetry_target_recent "
                            "ON telemetry(node_id, collector_id, tag_id, record_id)")
+        # A row in history_state binds this control database to one archive.
+        # With no binding the original standalone SQLite path is unchanged.
+        connection.execute("""CREATE TABLE IF NOT EXISTS history_state (
+            singleton INTEGER PRIMARY KEY CHECK(singleton=1), store_id TEXT NOT NULL,
+            archived_through INTEGER NOT NULL DEFAULT 0, trimmed_through INTEGER NOT NULL DEFAULT 0,
+            pending INTEGER NOT NULL CHECK(pending >= 0))""")
+        connection.execute("""CREATE TABLE IF NOT EXISTS history_receipts (
+            node_id TEXT NOT NULL, sample_id TEXT NOT NULL, record_id INTEGER NOT NULL,
+            received_at TEXT NOT NULL, fingerprint BLOB NOT NULL, PRIMARY KEY(node_id,sample_id))
+            WITHOUT ROWID""")
+        connection.execute("""CREATE TABLE IF NOT EXISTS history_points (
+            node_id TEXT NOT NULL, collector_id TEXT NOT NULL, tag_id TEXT NOT NULL,
+            record_id INTEGER NOT NULL, name TEXT NOT NULL, unit TEXT,
+            PRIMARY KEY(node_id,collector_id,tag_id)) WITHOUT ROWID""")
+        connection.execute("""CREATE TABLE IF NOT EXISTS history_numeric (
+            node_id TEXT NOT NULL, collector_id TEXT NOT NULL, tag_id TEXT NOT NULL,
+            unit TEXT NOT NULL, observed_at TEXT NOT NULL,
+            PRIMARY KEY(node_id,collector_id,tag_id,unit)) WITHOUT ROWID""")

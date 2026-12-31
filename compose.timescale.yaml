@@ -1,0 +1,35 @@
+# Combine with compose.yaml. Keep the database on a private network without a host port.
+services:
+  timescale:
+    image: timescale/timescaledb:2.32.3-pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: edgecloud
+      POSTGRES_PASSWORD: "${TIMESCALE_ADMIN_PASSWORD:?Run python3 deployment/init_timescale.py first}"
+      TIMESCALE_APP_PASSWORD: "${TIMESCALE_APP_PASSWORD:?Run python3 deployment/init_timescale.py first}"
+      TIMESCALEDB_TELEMETRY: "off"
+      NO_TS_TUNE: "true"
+    volumes:
+      - timescale-data:/var/lib/postgresql/data
+      - ./deployment/init_history.sql:/docker-entrypoint-initdb.d/010_history.sql:ro
+    networks: [history-net]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, edgecloud]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+  cloud:
+    environment:
+      CLOUD_TIMESCALE_DSN: "host=timescale dbname=edgecloud user=edge_history"
+      PGPASSWORD: "${TIMESCALE_APP_PASSWORD:?Run python3 deployment/init_timescale.py first}"
+    networks: [history-net]
+    depends_on:
+      timescale:
+        condition: service_healthy
+
+networks:
+  history-net:
+    internal: true
+volumes:
+  timescale-data:

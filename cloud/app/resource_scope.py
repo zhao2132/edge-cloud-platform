@@ -13,13 +13,13 @@ def point_filter(principal: Principal, node_id) -> tuple[str, list[str]]:
     """Produce parameterized SQL; apply this BEFORE LIMIT, never filter a limited page."""
     require_access(principal, node_id)
     if principal.role == 'admin':
-        return '1', []
+        return '1=1', []
     parts, arguments = [], []
     for grant in principal.grants:
         if str(grant.node_id) != str(node_id):
             continue
         if grant.collector_id is None:
-            return '1', []
+            return '1=1', []
         parts.append('(collector_id = ? AND tag_id = ?)')
         arguments.extend([grant.collector_id, grant.tag_id])
     return '(' + ' OR '.join(parts) + ')', arguments
