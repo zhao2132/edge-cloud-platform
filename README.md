@@ -129,6 +129,20 @@ To exercise the review workflow, add `--example-unknown` when starting the demo.
 
 Stop the demo with Ctrl+C. Temporary data and credentials are recreated each time.
 
+## ESP32-C3 cooling station
+
+After the local setup above, run these commands on x86-64 Ubuntu or WSL. The first command prepares the optional emulator and firmware once. The second runs an isolated control-loop check. The third starts the interactive monitor.
+
+```bash
+cloud/.venv/bin/python -m simulator.esp32.setup
+cloud/.venv/bin/python demo/verify_esp32.py
+cloud/.venv/bin/python demo/run.py --esp32 --management --bike
+```
+
+Connect the monitor with the temporary **ESP32 fan operator key**. On the cooling station, temperatures above 30 °C open an alarm. Select `301/1002` and send **True** in **Point commands**. Check the separate readback, fan speed at `301/1003`, and alarm recovery at or below 28 °C on `301/1001`. Send **False** to switch off the fan. The operator can read all three points and write only the switch.
+
+The [MicroPython application](simulator/esp32/firmware.py) runs inside Espressif QEMU. It models the sensor, relay and fan speed in software. A Linux gateway exchanges serial frames with the guest and uses the existing cloud protocol. [Runtime requirements and scope](demo/README.md#esp32-c3).
+
 ## Reproducible data engineering experiment
 
 Generate 720 one-minute synthetic pump sampling steps, including temperature, vibration, flow, and deliberately injected data quality issues. Then upload the data to an isolated cloud, archive the three points through the consumer SDK, and run the independent cleaner.

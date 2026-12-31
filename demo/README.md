@@ -19,6 +19,35 @@ cloud/.venv/bin/python demo/run.py
 
 启动器创建独立的临时数据库，注册一个模拟边缘节点，并发放两小时有效的只读密钥。按 Ctrl+C 后结束服务并清理本次运行的数据。再次启动会生成新的节点、数据和密钥。
 
+<a id="esp32-c3"></a>
+### ESP32-C3 散热站 · Cooling station
+
+在 x86-64 Ubuntu / WSL 中完成本地 Python 和浏览器 SDK 配置。下列 ESP32-C3 功能按需启动，不包含在默认 Compose 服务中。
+
+```bash
+cloud/.venv/bin/python -m simulator.esp32.setup
+cloud/.venv/bin/python demo/verify_esp32.py
+cloud/.venv/bin/python demo/run.py --management --esp32 --bike
+```
+
+安装脚本校验下载文件后将 [Espressif QEMU](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32c3/api-guides/tools/qemu.html) 和 [MicroPython ESP32-C3 v1.27.0](https://micropython.org/download/ESP32_GENERIC_C3/) 放到 `~/.cache/edge-cloud-lab/esp32c3`。在 Ubuntu 上若缺少 `libslirp.so.0`，脚本会下载系统软件源中的 `libslirp0` 并解压到同一缓存。无需管理员权限。其他动态库可使用 `ldd ~/.cache/edge-cloud-lab/esp32c3/qemu/bin/qemu-system-riscv32` 排查。已在 Ubuntu 24.04 和 Python 3.12 验证。
+
+| 设备 / 测点 | 含义 · Measurement | 风扇操作员权限 · Fan operator |
+| --- | --- | --- |
+| `301/1001` | 温度 · Temperature (°C) | 只读 · Read |
+| `301/1002` | 风扇开关 · Fan switch (Boolean) | 读写 · Read/write |
+| `301/1003` | 风扇转速 · Fan speed (rpm) | 只读 · Read |
+
+在交互式终端中同时指定 `--management --esp32`，可获得仅限散热站、两小时有效的操作员密钥。风扇关闭时温度逐步上升，超过 30°C 时触发告警。用此密钥在看板上向开关发送「开」，转速分步升至 2400 转/分，温度降到 28°C 或以下时同一条告警恢复。开关读回确认的是模拟继电器状态，转速单独上报。上传超时可按原采样编号补传。执行结果不明的写入沿用 `UNKNOWN` 暂停与管理员复核流程。
+
+The optional emulator runs on x86-64 Ubuntu or WSL outside the default Compose stack. Setup downloads pinned QEMU and MicroPython files into the user cache, verifies checksums and locally extracts Ubuntu's libslirp0 package if needed. Use the temporary **ESP32 fan operator key** from the interactive launch above. Send **True** to turn cooling on or **False** to stop it. The key expires in two hours. Temperature above 30 °C opens an incident and a reading at or below 28 °C resolves it.
+
+The [gateway](../simulator/esp32/gateway.py) starts an isolated ESP32-C3 with networking disabled, loads the [application](../simulator/esp32/firmware.py) over the virtual serial port and keeps cloud credentials on the host. Each `SAMPLE` advances the thermal model by one step. A `FAN` acknowledgement requires a separate `READ` to verify the simulated relay. Rotor speed changes independently in steps of 600 rpm. The monitor plots Boolean values as steps. The sensor, relay and tachometer are software models. Physical GPIO levels, electrical timing and real cooling performance remain untested.
+
+自动验收命令 `demo/verify_esp32.py` 使用 QEMU、临时云服务和真实 HTTP 请求，检查越权写入、告警触发、开关读回、转速和告警恢复。普通回归测试使用 CPython 子进程运行同一板端代码，便于离线验证串口协议和故障处理。演示退出后会清理临时云端和模拟设备状态。
+
+The standalone verification command uses QEMU and a real loopback cloud. The regular test suite runs the same application in a CPython subprocess to exercise the protocol without downloading an emulator. Neither path accesses a physical device. The demo uses temporary state. Supply a persistent `--state` path to `PYTHONPATH=cloud cloud/.venv/bin/python -m simulator.esp32` with `CLOUD_URL`, `CLOUD_NODE_ID` and `CLOUD_NODE_TOKEN` in the environment for a separate gateway. Its command journal and telemetry queue survive restarts. The virtual board starts each boot with its relay off.
+
 ### 网页管理 · Browser management
 
 实时看板与管理端右上角均提供中英文切换，按钮显示要切换到的语言。中文界面显示 `English`，英文界面显示 `中文`。界面语言保存在当前浏览器，切换保留登录状态、测点选择和正在填写的表单。自定义节点、测点和密钥名称仍按原始内容显示。Both pages share an English/Chinese language preference within the browser; the switch displays the target language.

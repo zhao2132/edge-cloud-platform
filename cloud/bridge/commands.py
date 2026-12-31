@@ -1,27 +1,13 @@
 """Conservative command execution / 不自动重写，先保存结果再补报。"""
 
-from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from pydantic import ValidationError
-
-from app.command_models import CommandClaim, CommandResult, CommandView, same_value
+from app.command_models import CommandResult, CommandView, same_value
 from bridge.config import BridgeConfig, BridgeError, TagTarget
-from bridge.journal import CommandJournal, immutable_command
+from bridge.journal import CommandJournal
 from bridge.mapping import fields, to_telemetry
 from bridge.transport import cloud_request
-
-
-@dataclass
-class CommandCycleResult:
-    executed: int = 0
-    reported: int = 0
-    errors: list[str] = field(default_factory=list)
-
-
-def outcome(status, code, observed_value=None):
-    return CommandResult(status=status, code=code, observed_value=observed_value,
-                         finished_at=datetime.now(timezone.utc))
+from bridge.worker import CommandCycleResult, outcome, run_locked_cycle
 
 
 def execute_once(config: BridgeConfig, command: CommandView, writer) -> CommandResult:
@@ -64,45 +50,13 @@ def command_cycle(config: BridgeConfig, writer, send=cloud_request, journal_fact
         return summary
     try:
         journal = journal_factory(config.journal_path, config.cloud_node_id)
-        route = f"/api/nodes/{config.cloud_node_id}/commands"
 
         def request(path, body):
             return send(config.cloud_url, config.cloud_node_token.get_secret_value(), path, body,
                         timeout=config.timeout_seconds, expected_status=200)
 
-        def flush_results():
-            for saved_command, result in journal.pending_results():
-                response = request(route + f"/{saved_command.command_id}/result", result.model_dump(mode="json"))
-                try:
-                    acknowledged = CommandView.model_validate(response)
-                except ValidationError as error:
-                    raise BridgeError("Invalid command acknowledgement / 云端指令回执格式不正确。") from error
-                if (immutable_command(saved_command) != immutable_command(acknowledged)
-                        or acknowledged.result is None
-                        or acknowledged.result.model_dump_json() != result.model_dump_json()
-                        or acknowledged.status != result.status):
-                    raise BridgeError("Command acknowledgement mismatch / 云端指令确认与本地结果不一致。")
-                journal.acknowledge(saved_command.command_id)
-                summary.reported += 1
-
         with journal.exclusive():
-            journal.recover_interrupted()
-            flush_results()  # Any failure stops the cycle before requesting new work.
-            try:
-                claimed = CommandClaim.model_validate(request(route + "/claim", {})).command
-            except ValidationError as error:
-                raise BridgeError("Invalid command claim / 云端指令领取格式不正确。") from error
-            if claimed is None:
-                return summary
-            if (claimed.node_id != config.cloud_node_id or claimed.status != "CLAIMED"
-                    or claimed.claimed_at is None or claimed.result_due_at is None or claimed.result is not None):
-                raise BridgeError("Invalid claimed command identity/state / 指令归属或领取状态不正确。")
-            if journal.reserve(claimed):
-                result = execute_once(config, claimed, writer)
-                # Even if this commit fails, STARTED survives and becomes UNKNOWN next time.
-                journal.finish(claimed.command_id, result)
-                summary.executed += 1
-            flush_results()
+            run_locked_cycle(journal, request, lambda command: execute_once(config, command, writer), summary)
     except BridgeError as error:
         summary.errors.append(str(error))
     return summary

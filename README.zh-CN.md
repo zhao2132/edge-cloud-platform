@@ -129,6 +129,20 @@ cloud/.venv/bin/python demo/run.py --management --bike --port 18080
 
 按 Ctrl+C 停止演示。每次启动都会重新创建临时数据和凭据。
 
+## ESP32-C3 散热站
+
+完成上面的本地环境准备后，在 x86-64 架构的 Ubuntu 或 WSL 中运行以下命令。第一条只需执行一次，用于准备模拟器和固件。第二条自动验证完整流程。第三条启动交互看板。
+
+```bash
+cloud/.venv/bin/python -m simulator.esp32.setup
+cloud/.venv/bin/python demo/verify_esp32.py
+cloud/.venv/bin/python demo/run.py --esp32 --management --bike
+```
+
+使用终端生成的临时风扇操作员密钥（**ESP32 fan operator key**）连接看板。散热站温度超过 30°C 会触发告警。选择 `301/1002`，在「测点指令」中发送「开」。查看独立读回结果和 `301/1003` 的转速变化，再切换到 `301/1001`，确认温度降至 28°C 或以下后告警恢复。向开关发送「关」即可停止风扇。该密钥可以读取三个测点，仅能写入开关。
+
+[MicroPython 应用](simulator/esp32/firmware.py)在乐鑫 QEMU 中运行，温度传感器、继电器和风扇转速由板端软件模拟。Linux 网关通过虚拟串口连接开发板，并复用现有云端协议。[运行要求与验证范围](demo/README.md#esp32-c3)
+
 ## 可复现的数据工程实验
 
 生成 720 个按照每分钟一次采样的合成泵站数据时刻，包含温度、振动、流量及故意注入的数据质量问题。随后将数据导入隔离的云平台，通过消费端 SDK 归档三个测点的数据，并运行独立清洗程序。

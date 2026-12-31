@@ -37,6 +37,8 @@ class Demo:
     observer_password: str | None = field(default=None, repr=False)
     maintenance_node_id: str | None = None
     maintenance_rows: int = 0
+    esp32_node_id: str | None = None
+    esp32_operator_key: str | None = field(default=None, repr=False)
 
     @property
     def url(self):
@@ -157,7 +159,9 @@ def seed_unknown_example(port, admin, node):
 
 @contextmanager
 def running_demo(directory, *, port=0, interval=1.0, admin_token=None, bluebird_config=None, management=False,
-                 bike=False, example_unknown=False, maintenance_data=None):
+                 bike=False, example_unknown=False, maintenance_data=None, esp32=None):
+    if esp32 not in (None, "qemu", "host-test"):
+        raise ValueError("Unknown ESP32 runtime")
     admin = admin_token or secrets.token_urlsafe(48)
     with cloud(directory, port, admin) as port:
         try:
@@ -175,7 +179,7 @@ def running_demo(directory, *, port=0, interval=1.0, admin_token=None, bluebird_
                if k in {"PATH", "HOME", "LANG", "LC_ALL", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR"}}
         env["PYTHONIOENCODING"] = "utf-8"
         grants = [{"node_id": node_id, "collector_id": "101", "tag_id": point} for point in ("1001", "1002")]
-        simulated_ids = [node_id]
+        required_points = {node_id: {"1001", "1002"}}
         maintenance_node_id = None
         maintenance_rows = 0
         if maintenance_data is not None:
@@ -189,9 +193,25 @@ def running_demo(directory, *, port=0, interval=1.0, admin_token=None, bluebird_
             grants.append({"node_id": maintenance_node_id})
         if bike:
             bike_node = request(port, "/api/nodes", admin, {"name": "模拟共享单车站 · Bicycle station"})
-            simulated_ids.append(bike_node["node_id"])
+            required_points[bike_node["node_id"]] = {"1001", "1002"}
             grants.extend({"node_id": bike_node["node_id"], "collector_id": "101", "tag_id": point}
                           for point in ("1001", "1002"))
+        esp32_id = esp32_key = None
+        if esp32:
+            station = request(port, "/api/nodes", admin, {"name": "ESP32-C3 cooling station"})
+            esp32_id = station["node_id"]
+            required_points[esp32_id] = {"1001", "1002", "1003"}
+            station_grants = [{"node_id": esp32_id, "collector_id": "301", "tag_id": point}
+                              for point in sorted(required_points[esp32_id])]
+            grants.extend(station_grants)
+            request(port, f"/api/v1/nodes/{esp32_id}/alarm-rules/301/1001", admin,
+                    {"high": 30, "recovery": 28, "unit": "°C"}, method="PUT")
+            if management:
+                esp32_key = request(port, "/api/api-keys", admin, {
+                    "name": "ESP32 fan operator", "role": "operator",
+                    "expires_at": (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(),
+                    "grants": [dict(grant, can_write=grant["tag_id"] == "1002") for grant in station_grants],
+                })["api_key"]
         if example_unknown:
             seed_unknown_example(port, admin, node)
         if bluebird_config is not None:
@@ -211,7 +231,7 @@ def running_demo(directory, *, port=0, interval=1.0, admin_token=None, bluebird_
                 {"node_id": node_id, "collector_id": "101", "tag_id": "1001"},
             ])
         demo = Demo(port, node_id, viewer["api_key"], admin_password, observer_password,
-                    maintenance_node_id, maintenance_rows)
+                    maintenance_node_id, maintenance_rows, esp32_id, esp32_key)
         with ExitStack() as processes:
             workers = []
             if bluebird_config is not None:
@@ -222,21 +242,29 @@ def running_demo(directory, *, port=0, interval=1.0, admin_token=None, bluebird_
                 args = ["-m", "simulator.bike", "--state", str(directory / "bike.sqlite3"),
                         "--interval", str(interval)]
                 workers.append(processes.enter_context(edge_process(args, bike_env, REPO)))
+            if esp32:
+                station_env = dict(env, PYTHONPATH=str(REPO / "cloud"), CLOUD_URL=demo.url,
+                                   CLOUD_NODE_ID=esp32_id, CLOUD_NODE_TOKEN=station["node_token"])
+                args = ["-m", "simulator.esp32", "--state", str(directory / "esp32.sqlite3"),
+                        "--interval", str(interval)]
+                if esp32 == "host-test":
+                    args.append("--host-test")
+                workers.append(processes.enter_context(edge_process(args, station_env, REPO)))
             sim_env = dict(env, CLOUD_URL=demo.url, CLOUD_NODE_ID=node_id, CLOUD_NODE_TOKEN=node["node_token"])
             sim_args = ["-m", "simulator", "--state", str(directory / "edge.sqlite3"), "--interval", str(interval)]
             workers.append(processes.enter_context(edge_process(sim_args, sim_env, REPO)))
-            deadline = time.monotonic() + 15
+            deadline = time.monotonic() + (30 if esp32 else 15)
             while True:
                 for worker in workers:
                     check_process(worker)
                 ready = []
-                for identity in simulated_ids:
-                    events = request(port, f"/api/v1/nodes/{identity}/telemetry?limit=4", demo.viewer_key)
-                    ready.append({row["point_id"] for row in events} >= {"1001", "1002"})
+                for identity, points in required_points.items():
+                    events = request(port, f"/api/v1/nodes/{identity}/telemetry?limit=6", demo.viewer_key)
+                    ready.append({row["point_id"] for row in events} >= points)
                 if all(ready):
                     break
                 if time.monotonic() >= deadline:
-                    raise RuntimeError("Simulator did not upload both points in time.")
+                    raise RuntimeError("Simulator did not upload all expected points in time.")
                 time.sleep(0.1)
             yield demo, workers
 
@@ -247,6 +275,7 @@ def main():
     parser.add_argument("--bluebird-config", type=Path, help="also read the points in this existing bridge config")
     parser.add_argument("--management", action="store_true", help="create temporary admin and temperature observer logins")
     parser.add_argument("--bike", action="store_true", help="also start a read-only simulated bicycle gateway")
+    parser.add_argument("--esp32", action="store_true", help="start a QEMU ESP32-C3 cooling station")
     parser.add_argument("--example-unknown", action="store_true", help="create one simulated unconfirmed pump receipt")
     parser.add_argument("--maintenance-data", type=Path, help="load a generated dataset into an isolated historical node")
     args = parser.parse_args()
@@ -266,7 +295,8 @@ def main():
         with tempfile.TemporaryDirectory(prefix="edge-monitor-") as tmp:
             with running_demo(Path(tmp), port=port, bluebird_config=args.bluebird_config,
                               management=args.management, bike=args.bike, example_unknown=args.example_unknown,
-                              maintenance_data=args.maintenance_data) as (demo, workers):
+                              maintenance_data=args.maintenance_data,
+                              esp32="qemu" if args.esp32 else None) as (demo, workers):
                 print(f"Dashboard: {demo.url}/monitor/", flush=True)
                 print(f"Viewer API key: {demo.viewer_key}", flush=True)
                 if args.management:
@@ -278,7 +308,15 @@ def main():
                 if demo.maintenance_node_id:
                     print(f"Maintenance dataset node: {demo.maintenance_node_id}", flush=True)
                     print(f"Historical dataset uploaded: {demo.maintenance_rows} rows", flush=True)
-                print("Paste the viewer key into the dashboard. Ctrl+C stops the demo.", flush=True)
+                if demo.esp32_operator_key:
+                    print(f"ESP32 fan operator key (2h): {demo.esp32_operator_key}", flush=True)
+                    print("ESP32-C3: use the fan operator key for 301/1002 (Boolean). "
+                          "Read 301/1001 for temperature and 301/1003 for rpm.", flush=True)
+                if demo.esp32_operator_key:
+                    print("Use the viewer key for all nodes or the ESP32 operator key for fan control. "
+                          "Ctrl+C stops the demo.", flush=True)
+                else:
+                    print("Paste the viewer key into the dashboard. Ctrl+C stops the demo.", flush=True)
                 while True:
                     for worker in workers:
                         check_process(worker)

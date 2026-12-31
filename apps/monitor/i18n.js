@@ -45,12 +45,22 @@ const sourceNames = new Map([
   ["pump_flow", ["泵站流量", "Pump flow"]],
   ["battery_level", ["电池电量", "Battery level"]],
   ["docked", ["停放状态", "Docked status"]],
+  ["ESP32-C3 cooling station", ["ESP32-C3 散热站", "ESP32-C3 cooling station"]],
+  ["ESP32 fan operator", ["ESP32 风扇操作员", "ESP32 fan operator"]],
+  ["cooling_fan", ["散热风扇开关", "Cooling fan switch"]],
+  ["fan_speed", ["风扇转速", "Fan speed"]],
 ]);
 
 export function formatSourceName(name) {
   // Translate built-in simulator names; retain arbitrary configured names.
   const labels = sourceNames.get(name);
   return labels ? t(...labels) : name;
+}
+
+export function formatBoolean(value, name) {
+  if (name === "cooling_fan") return value ? t("开", "On") : t("关", "Off");
+  if (name === "docked") return value ? t("已停放", "Docked") : t("骑行中", "In use");
+  return value ? t("真", "True") : t("假", "False");
 }
 
 function localizedElements(root, selector) {

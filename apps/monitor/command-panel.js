@@ -1,4 +1,4 @@
-import { currentLocale, onLanguageChange, t } from "./i18n.js";
+import { currentLocale, formatBoolean, onLanguageChange, t } from "./i18n.js";
 
 const el = id => document.getElementById(id);
 const labels = {
@@ -31,6 +31,10 @@ function text(id, zh, en) {
 }
 
 function targetKey(t) { return [t.node_id, t.device_id, t.point_id].join("/"); }
+
+function displayValue(value) {
+  return typeof value === "boolean" ? formatBoolean(value, current?.name) : JSON.stringify(value);
+}
 
 function inputs() {
   const kind = el("command-type").value;
@@ -73,12 +77,12 @@ function showHistory(rows) {
     const id = document.createElement("small");
     id.textContent = command.command_id;
     cell.append(id);
-    row.insertCell().textContent = JSON.stringify(command.value);
+    row.insertCell().textContent = displayValue(command.value);
     row.insertCell().textContent = t(...label(command.status));
     const result = command.result;
     const code = result?.code || command.cancellation_reason;
     if (code) row.dataset.resultCode = code;
-    row.insertCell().textContent = [result?.observed_value == null ? "" : JSON.stringify(result.observed_value),
+    row.insertCell().textContent = [result?.observed_value == null ? "" : displayValue(result.observed_value),
       code ? t(...label(code, resultLabels)) : "", command.released_at ? t("已人工解除暂停", "Manually released") : ""].filter(Boolean).join(" · ") || "—";
     entries.append(row);
   }
@@ -135,7 +139,7 @@ async function refresh() {
   }
 }
 
-export function selectCommandPoint(api, target, authFailure) {
+export function selectCommandPoint(api, target, authFailure, reading) {
   if (current) {
     clearTimeout(current.timer);
     current.controller.abort();
@@ -145,7 +149,7 @@ export function selectCommandPoint(api, target, authFailure) {
   text("command-receipt", "", "");
   if (target) text("command-target", "节点 / 设备 / 测点 · " + targetKey(target), "Node / Device / Point · " + targetKey(target));
   else text("command-target", "选择测点后查看指令。", "Select a point to view commands.");
-  el("command-type").value = "number";
+  el("command-type").value = typeof reading?.value === "boolean" ? "boolean" : "number";
   clearValue();
   inputs();
   controls();
@@ -157,7 +161,7 @@ export function selectCommandPoint(api, target, authFailure) {
     return;
   }
   if (!receipts.has(api)) receipts.set(api, new Map());
-  current = {api, target, key: targetKey(target), attempts: receipts.get(api), authFailure, controller: new AbortController()};
+  current = {api, target, name: reading?.name, key: targetKey(target), attempts: receipts.get(api), authFailure, controller: new AbortController()};
   void refresh();
 }
 

@@ -1,6 +1,6 @@
 import { EdgeCloudClient } from "/monitor/sdk/index.js";
 import { selectCommandPoint } from "./command-panel.js";
-import { bindLanguage, currentLocale, formatSourceName, onLanguageChange, t } from "./i18n.js";
+import { bindLanguage, currentLocale, formatBoolean, formatSourceName, onLanguageChange, t } from "./i18n.js";
 
 const byId = id => document.getElementById(id);
 const limit = 100;
@@ -200,17 +200,24 @@ function svg(tag, attrs, text) {
   if (text !== undefined) el.textContent = text;
   return el;
 }
+function readingText(event) {
+  return typeof event.value === "boolean" ? formatBoolean(event.value, event.name) : String(event.value);
+}
+function unitText(event) {
+  return event.unit === "rpm" ? t("转/分", "rpm") : event.unit || "";
+}
 function trend(rows) {
   const plot = byId("trend"), empty = byId("chart-empty");
   const newest = rows.at(-1);
-  const numeric = e => typeof e.value === "number" && Number.isFinite(e.value) &&
+  const digital = typeof newest?.value === "boolean";
+  const plottable = e => (digital ? typeof e.value === "boolean" : Number.isFinite(e.value)) &&
     e.quality === "NORMAL" && (e.unit ?? "") === (newest?.unit ?? "");
   const ordered = [...rows].sort((a, b) => Date.parse(a.observed_at) - Date.parse(b.observed_at) || eventOrder(a, b));
-  const values = ordered.filter(numeric).map(e => e.value);
+  const values = ordered.filter(plottable).map(e => Number(e.value));
   const xmin = ordered.length ? Date.parse(ordered[0].observed_at) : 0;
   const xmax = newest ? Date.parse(ordered.at(-1).observed_at) : 0;
-  const ymin = values.length ? Math.min(...values) : 0;
-  const ymax = values.length ? Math.max(...values) : 1;
+  const ymin = !digital && values.length ? Math.min(...values) : 0;
+  const ymax = !digital && values.length ? Math.max(...values) : 1;
   const constant = ymax === ymin;
   // Scale before subtracting to handle the full finite numeric range.
   const scale = Math.max(Math.abs(ymin), Math.abs(ymax)) || 1;
@@ -221,11 +228,13 @@ function trend(rows) {
   const drawing = document.createDocumentFragment();
   const textAttrs = {fill:"#536c7c", "font-size":"13", "font-family":"system-ui, sans-serif"};
   for (let i = 0; i <= 4; i++) {
+    if (digital && i !== 0 && i !== 4) continue;
     const py = top + i * (bottom - top) / 4;
     drawing.append(svg("line", {x1:left, x2:right, y1:py, y2:py, stroke:"#dce6ea", "stroke-dasharray":"4 5"}));
     if (values.length && (!constant || i === 2)) {
       const axisValue = constant ? ymin : ((1 - i / 4) * high + i / 4 * low) * scale;
-      const label = Math.abs(axisValue) >= 1e7 || (axisValue !== 0 && Math.abs(axisValue) < 1e-3)
+      const label = digital ? formatBoolean(i === 0, newest.name)
+        : Math.abs(axisValue) >= 1e7 || (axisValue !== 0 && Math.abs(axisValue) < 1e-3)
         ? axisValue.toExponential(2) : numberFormat.format(axisValue);
       drawing.append(svg("text", {...textAttrs, x:left-9, y:py+4, "text-anchor":"end"}, label));
     }
@@ -233,9 +242,10 @@ function trend(rows) {
   if (values.length) {
     let path = "", gap = true;
     for (const e of ordered) {
-      if (!numeric(e)) { gap = true; continue; }
+      if (!plottable(e)) { gap = true; continue; }
       const px = x(e), py = y(e);
-      path += (gap ? "M" : "L") + px.toFixed(2) + " " + py.toFixed(2) + " ";
+      if (digital && !gap) path += "H" + px.toFixed(2) + "V" + py.toFixed(2) + " ";
+      else path += (gap ? "M" : "L") + px.toFixed(2) + " " + py.toFixed(2) + " ";
       drawing.append(svg("circle", {cx:px, cy:py, r:2.4, fill:"#137c83"}));
       gap = false;
     }
@@ -246,7 +256,7 @@ function trend(rows) {
     }
   }
   empty.hidden = values.length > 0;
-  empty.textContent = rows.length ? t("当前记录没有可绘制的正常数值", "No normal numeric readings to plot") : t("等待测点数据", "Waiting for point data");
+  empty.textContent = rows.length ? t("当前记录没有可绘制的有效数据", "No valid readings to plot") : t("等待测点数据", "Waiting for point data");
   plot.replaceChildren(drawing);
 }
 function draw() {
@@ -257,8 +267,8 @@ function draw() {
     const name = points.get(pointKey(watchedTarget))?.name;
     byId("point-name").textContent = name ? formatSourceName(name) : t("测点 ", "Point ") + pointKey(watchedTarget);
   } else byId("point-name").textContent = t("等待选择数据来源", "Select a data source");
-  byId("latest-value").textContent = last ? String(last.value) : "—";
-  byId("unit").textContent = last?.unit || "";
+  byId("latest-value").textContent = last ? readingText(last) : "—";
+  byId("unit").textContent = last ? unitText(last) : "";
   byId("observed").textContent = last ? timeFormat.format(Date.parse(last.observed_at)) : "—";
   byId("observed").title = last?.observed_at || "";
   byId("quality").textContent = last ? qualityLabel(last.quality) : "—";
@@ -268,7 +278,7 @@ function draw() {
   const table = document.createDocumentFragment();
   for (const e of [...rows].reverse()) {
     const tr = document.createElement("tr");
-    for (const value of [dateFormat.format(Date.parse(e.observed_at)), String(e.value) + (e.unit ? " " + e.unit : ""), qualityLabel(e.quality), e.event_id]) {
+    for (const value of [dateFormat.format(Date.parse(e.observed_at)), readingText(e) + (e.unit ? " " + unitText(e) : ""), qualityLabel(e.quality), e.event_id]) {
       const td = document.createElement("td");
       td.textContent = value;
       tr.append(td);
@@ -296,7 +306,7 @@ async function watch() {
   const [device_id, point_id] = ids.map(id => BigInt(id).toString());
   const target = {node_id:nodeId, device_id, point_id};
   watchedTarget = target;
-  selectCommandPoint(api, target, failure);
+  selectCommandPoint(api, target, failure, points.get(pointKey(target)));
   alarmWatch = {api, target, controller: new AbortController(), loading: false, timer: undefined};
   emptyAlarms("loading", "正在读取", "Loading", "正在读取所选测点的规则和记录。", "Loading the selected point's rules and alarm history.");
   void refreshAlarms();
