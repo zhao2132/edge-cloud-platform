@@ -33,6 +33,8 @@ export function onLanguageChange(listener) {
 }
 
 const sourceNames = new Map([
+  ["Docker demo · Bicycle gateway", ["容器演示 · 单车网关", "Docker demo · Bicycle gateway"]],
+  ["Docker demo · Pump station", ["容器演示 · 泵站", "Docker demo · Pump station"]],
   ["模拟泵站 01 · Pump station", ["模拟泵站 01", "Simulated pump station 01"]],
   ["模拟共享单车站 · Bicycle station", ["模拟共享单车站", "Simulated bicycle station"]],
   ["模拟泵站历史数据 · Maintenance dataset", ["模拟泵站历史数据", "Simulated pump history"]],

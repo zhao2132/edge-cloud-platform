@@ -71,6 +71,45 @@
         <section id="unknown-shortcut" hidden><a href="#unknown-panel" data-zh="指令复核" data-en="Command review">指令复核</a></section>
       </aside>
       <div class="workspace">
+        <section class="panel records" id="prompt-panel" aria-labelledby="prompt-title" hidden>
+          <div class="section-heading">
+            <div><h2 id="prompt-title" data-zh="单车开锁提示音" data-en="Bicycle unlock sound">单车开锁提示音</h2>
+              <p class="note" id="prompt-target"></p></div>
+            <span class="badge" id="prompt-state"></span>
+          </div>
+          <div class="prompt-content">
+            <div class="prompt-current">
+              <div><span class="caption" data-zh="设备当前版本" data-en="Installed version">设备当前版本</span>
+                <strong id="prompt-version"></strong></div>
+              <div><span class="caption" data-zh="模拟开锁播放次数" data-en="Simulated unlock plays">模拟开锁播放次数</span>
+                <strong id="prompt-plays"></strong></div>
+              <button type="button" class="secondary" id="prompt-refresh" data-zh="刷新状态" data-en="Refresh status">刷新状态</button>
+            </div>
+            <form id="prompt-form">
+              <div class="prompt-actions">
+                <button type="button" class="secondary" id="prompt-choose" data-zh="选择音频文件" data-en="Choose audio file">选择音频文件</button>
+                <input type="file" id="prompt-file" accept=".wav,audio/wav" hidden>
+                <button type="button" class="secondary" id="prompt-sample" data-zh="使用测试音" data-en="Use test tone">使用测试音</button>
+                <span id="prompt-name"></span>
+              </div>
+              <p class="note" data-zh="单声道 WAV · 16 位 PCM · 8–48 千赫 · 最长 10 秒 · 最大 512 KiB" data-en="Mono WAV · 16-bit PCM · 8–48 kHz · Up to 10 seconds and 512 KiB"></p>
+              <div class="prompt-actions">
+                <button type="button" class="secondary" id="prompt-preview" disabled data-zh="试听" data-en="Preview">试听</button>
+                <button type="submit" class="primary" id="prompt-send" disabled data-zh="下发至所选单车" data-en="Send to selected bicycle">下发至所选单车</button>
+              </div>
+            </form>
+            <p class="feedback" id="prompt-feedback" role="status"></p>
+          </div>
+          <div class="table-scroll" id="prompt-table" hidden>
+            <table><thead><tr>
+              <th scope="col" data-zh="版本 / 时间" data-en="Version / time"></th>
+              <th scope="col" data-zh="时长 / 大小" data-en="Duration / size"></th>
+              <th scope="col" data-zh="下发状态" data-en="Delivery status"></th>
+              <th scope="col" data-zh="操作" data-en="Actions"></th>
+            </tr></thead><tbody id="prompt-history"></tbody></table>
+          </div>
+          <p class="alarm-summary" id="prompt-summary"></p>
+        </section>
         <section class="panel rule-panel" aria-labelledby="rule-title">
           <div class="section-heading">
             <div><h2 id="rule-title" data-zh="高温告警规则" data-en="High-temperature rule">高温告警规则</h2><p class="note" id="point-name"></p></div>

@@ -1,7 +1,7 @@
 // Exercise the standalone Compose deployment over its real published ports.
 // The generated project name, host ports, credentials, and volumes are isolated.
 const { execFileSync } = require("node:child_process");
-const { randomBytes, randomUUID } = require("node:crypto");
+const { createHash, randomBytes, randomUUID } = require("node:crypto");
 const net = require("node:net");
 const path = require("node:path");
 const { isDeepStrictEqual } = require("node:util");
@@ -107,10 +107,10 @@ async function poll(probe, description, { timeout = 90000, ready = false } = {})
 async function request(base, route, { token, headers = {}, body, method, status, raw = false } = {}) {
   const outgoing = { ...headers };
   if (token) outgoing.Authorization = "Bearer " + token;
-  if (body !== undefined) outgoing["Content-Type"] = "application/json";
+  if (body !== undefined) outgoing["Content-Type"] = Buffer.isBuffer(body) ? "audio/wav" : "application/json";
   const response = await fetch(base + route, {
     method: method || (body === undefined ? "GET" : "POST"), headers: outgoing,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: Buffer.isBuffer(body) ? body : JSON.stringify(body),
     signal: AbortSignal.timeout(8000), redirect: "error",
   });
   const expected = status === undefined ? response.ok : response.status === status;
@@ -201,6 +201,55 @@ async function verifyTelemetry(base, viewer, nodes) {
     bike.some(event => event.point_id === "1001" && event.unit === "%") &&
     bike.some(event => event.point_id === "1002" && typeof event.value === "boolean"),
   "Pump and bicycle telemetry did not preserve distinct units and value types.");
+}
+
+async function verifyPrompt(base, admin, nodes, viewer) {
+  const route = "/api/management/nodes/" + nodes.bike + "/files/bike-prompt";
+  const state = () => request(base, route, {headers: admin});
+  await poll(async () => (await state()).supported, "bicycle file capability");
+  const audio = Buffer.alloc(1644);
+  audio.write("RIFF");
+  audio.writeUInt32LE(audio.length - 8, 4);
+  audio.write("WAVEfmt ", 8);
+  audio.writeUInt32LE(16, 16);
+  audio.writeUInt16LE(1, 20);
+  audio.writeUInt16LE(1, 22);
+  audio.writeUInt32LE(8000, 24);
+  audio.writeUInt32LE(16000, 28);
+  audio.writeUInt16LE(2, 32);
+  audio.writeUInt16LE(16, 34);
+  audio.write("data", 36);
+  audio.writeUInt32LE(audio.length - 44, 40);
+  randomBytes(16).copy(audio, 44);
+  const digest = createHash("sha256").update(audio).digest("hex");
+  const target = route + "/" + randomUUID();
+  await request(base, target.replace("/management/", "/v1/"), {
+    method: "PUT", token: viewer, body: audio, status: 403,
+  });
+  const job = await request(base, target, {headers: admin, method: "PUT", body: audio});
+  verify(job.sha256 === digest && job.status === "PENDING", "Wrong uploaded WAV manifest.");
+  await poll(async () => {
+    const report = await state();
+    return report.installed?.sha256 === digest && report.items[0]?.status === "APPLIED";
+  }, "bicycle verified installation");
+  const replay = await request(base, target, {headers: admin, method: "PUT", body: audio});
+  verify(replay.version === job.version && replay.status === "APPLIED", "Upload retry created a new task.");
+  pass("authenticated bicycle sound delivery, verification and idempotent upload");
+  return {route, digest};
+}
+
+async function verifyStoredPrompt(base, headers, {route, digest}) {
+  const report = await request(base, route, {headers});
+  const code = [
+    "import sqlite3, hashlib",
+    "from deployment.common import Paths",
+    "db = sqlite3.connect(Paths().bike_state.as_uri() + '?mode=ro', uri=True)",
+    "print(hashlib.sha256(db.execute('SELECT audio FROM bike_prompt').fetchone()[0]).hexdigest())",
+  ].join("\n");
+  const stored = compose(["exec", "-T", "bike", "python", "-c", code]).trim();
+  verify(stored === digest && report.installed?.sha256 === digest && report.items.length === 1 &&
+    report.items[0].status === "APPLIED", "Bicycle prompt or receipt changed after recreation.");
+  pass("cloud delivery history and exact installed bicycle audio survive container recreation");
 }
 
 function queuedSamples(kind) {
@@ -389,6 +438,7 @@ async function run() {
   pass("pump and bicycle protocols, web assets and real WebSocket subscriptions");
 
   const admin = await signIn(base, access);
+  const prompt = await verifyPrompt(base, admin, initial, viewer);
   const storage = await request(base, "/api/management/history-storage", { headers: admin });
   verify(storage.backend === (timescale ? "timescaledb" : "sqlite") && storage.available,
     "The management website reported the wrong history store.");
@@ -434,6 +484,7 @@ async function run() {
   await verifyReplay(base, viewer, restored, backlog);
   pass("pump and bicycle retain offline samples across recreation and replay each observation once");
   const restoredAdmin = await signIn(base, restoredAccess);
+  await verifyStoredPrompt(base, restoredAdmin, prompt);
   const restoredReceipt = await request(base, commandRoute(initial.pump) + "/" + receipt.command_id,
     { token: operator.api_key });
   verify(restoredReceipt.status === "SUCCEEDED" && restoredReceipt.result?.observed_value === 31,

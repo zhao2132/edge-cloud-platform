@@ -29,6 +29,7 @@ from app.telemetry_writer import TelemetryUnavailable, TelemetryWriter
 from app.timeseries import history_service
 from app.commands_api import install_command_routes
 from app.database import connect, initialize
+from app.file_delivery import initialize_files, install_file_routes
 from app.models import (
     DeviceId,
     HeartbeatResult,
@@ -95,6 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.settings = settings or Settings.from_env()
         initialize_access(application.state.settings.database_path)
         initialize(application.state.settings.database_path)
+        initialize_files(application.state.settings.database_path)
         initialize_alarms(application.state.settings.database_path)
         initialize_accounts(application.state.settings.database_path)
         config = application.state.settings
@@ -190,6 +192,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             request.app.state.settings, principal, node_id, limit, collector_id, tag_id)]
 
     install_command_routes(application, require_admin, require_node)
+    install_file_routes(application, require_node)
     install_alarm_routes(application)
     install_key_routes(application)
     install_contract_routes(application, require_node)

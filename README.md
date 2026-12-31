@@ -15,7 +15,7 @@ A FastAPI platform that connects industrial gateways, a bicycle simulator and an
 ```mermaid
 flowchart LR
     I["Industrial pump simulator"] <-->|"v1 telemetry / commands"| C["FastAPI cloud"]
-    B["Bicycle gateway simulator"] -->|"v1 telemetry"| C
+    B["Bicycle gateway simulator"] <-->|"v1 telemetry / unlock sounds"| C
     Q["ESP32-C3 / MicroPython in QEMU"] <-->|"Serial gateway"| C
     E["BlueBird edge runtime"] <-->|"Optional SDK adapter"| C
     C -->|"Telemetry writes"| W["Bounded queue / group commit"]
@@ -142,6 +142,9 @@ cloud/.venv/bin/python demo/run.py --management --bike --port 18080
 3. Sign in to Management using the generated administrator credentials. Create an operator API key with write permission for the **simulated pump's temperature point** `101/1001`.
 4. Connect the dashboard with that key, select the pump temperature, open **Point commands**, and send the value `31`. Observe the matched readback and active threshold alarm; send `25` to observe recovery.
 5. Revoke the operator key in Management and observe the connected consumer losing access.
+6. In Management, select **Simulated bicycle station**. Under **Bicycle unlock sound**, choose **Use test tone** or a local WAV, then **Preview** and **Send to selected bicycle**. Watch the version and simulated play count after the next unlock.
+
+The [small-file channel](docs/protocol-v1.md#bike-prompt) accepts mono 16-bit PCM WAV at 8–48 kHz, up to 10 seconds and 512 KiB. Only administrators can queue a sound. The gateway validates the download and saves the audio and receipt together. An interrupted transfer retries from the start. Select a recent version and send it again to restore its content as a new version.
 
 To exercise the review workflow, add `--example-unknown` when starting the demo. This creates an intentionally unconfirmed receipt on the isolated simulated pump. An administrator can review its original outcome, record confirmation and a note, and release the point for subsequent commands.
 

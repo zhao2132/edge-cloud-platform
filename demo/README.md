@@ -68,13 +68,17 @@ cloud/.venv/bin/python demo/run.py --bluebird-config cloud/data/command-lab/brid
 
 ### 跨行业接入与指令复核 · Cross-domain telemetry and command review
 
-在仓库根目录运行下列命令，将只读的模拟单车网关与泵站同时接入临时云服务，并为泵站生成一条可复核的模拟回执。
+在仓库根目录运行下列命令，将支持提示音下发的模拟单车网关与泵站同时接入临时云服务，并为泵站生成一条可复核的模拟回执。
 
 ```bash
 cloud/.venv/bin/python demo/run.py --management --bike --example-unknown
 ```
 
 用终端里的 Viewer API key 打开看板。在单车节点选择 `101/1001` 查看电量（%），选择 `101/1002` 查看停放状态（true/false）。切回泵站，`101/1001` 显示温度（°C）。若消费程序只负责单车，可给它单独签发一个只读的单车节点密钥。
+
+用临时管理员账号登录管理页，选择模拟共享单车站。点击「使用测试音」或选择自己的 WAV 文件，试听后下发。页面显示「已应用」时核对设备版本。模拟器每 16 个采样周期开始一次骑行，读取已安装音频并累计播放次数。选择历史记录中的「选用」可重新试听和下发。详见[文件下发协议](../docs/protocol-v1.md#bike-prompt)。
+
+Sign in as the temporary administrator and select the simulated bicycle station. Use the test tone or choose a WAV file, preview and send it. Check the installed version and the play count at the next simulated unlock. Select a recent version to preview or send it again.
 
 `--example-unknown` 只在新创建的演示泵站上走一次指令领取和结果上报流程，模拟未能确认读回值的场景。负责产生这条回执的模拟步骤已结束。以管理员登录，选择泵站并打开「指令复核」，核对编号和测点，记录核实情况后解除暂停。切到「已解除」可查处理人、时间与备注。之后可用授权的操作员密钥重新给泵站发送一条独立的指令。正常启动时可以省略这项示例参数。
 

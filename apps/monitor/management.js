@@ -1,5 +1,6 @@
 import { installKeyManager } from "./api-keys.js";
 import { installCommandReview } from "./unknown-commands.js";
+import { installBikePrompt } from "./bike-prompt.js";
 import { bindLanguage, currentLocale, formatSourceName, onLanguageChange, t } from "./i18n.js";
 
 const el = id => document.getElementById(id);
@@ -25,6 +26,7 @@ const keys = installKeyManager({
   onUnauthorized: () => signedOut(expired, "error"),
 });
 const review = installCommandReview(request, () => signedOut(expired, "error"));
+const promptPanel = installBikePrompt(request, () => signedOut(expired, "error"));
 
 function message(id, text = "", outcome = "") {
   messages.set(id, text);
@@ -32,15 +34,17 @@ function message(id, text = "", outcome = "") {
   el(id).dataset.outcome = outcome;
 }
 
-async function request(path, {method = "GET", body} = {}) {
-  const headers = {Accept: "application/json"};
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+async function request(path, {method = "GET", body, audio = false} = {}) {
+  const binary = body instanceof Blob;
+  const headers = {Accept: audio ? "audio/wav" : "application/json"};
+  if (body !== undefined) headers["Content-Type"] = binary ? "audio/wav" : "application/json";
   if (method !== "GET" && session) headers["X-CSRF-Token"] = session.csrf_token;
   const response = await fetch("/api/management" + path, {
-    method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+    method, headers, body: binary ? body : JSON.stringify(body),
     cache: "no-store", credentials: "same-origin", referrerPolicy: "same-origin", redirect: "error",
   });
   if (!response.ok) throw Object.assign(new Error("Request failed"), {status: response.status});
+  if (audio) return response.blob();
   return response.status === 204 ? null : response.json();
 }
 
@@ -81,6 +85,7 @@ function signedOut(text = "", outcome = "") {
   session = undefined;
   clearStorage();
   review.selectNode(undefined);
+  promptPanel.select();
   keys.setSession(undefined);
   nodes = [];
   points = [];
@@ -107,6 +112,7 @@ function handleFailure(error, version, id, fallback) {
   if (error.status === 403 || error.status === 404) {
     resetSelection();
     review.selectNode(undefined);
+    promptPanel.select();
     nodeId = "";
     nodes = [];
     points = [];
@@ -121,6 +127,7 @@ function handleFailure(error, version, id, fallback) {
 async function loadNodes(preferredNode, preferredPoint) {
   const version = resetSelection();
   review.selectNode(undefined);
+  promptPanel.select();
   nodes = [];
   points = [];
   nodeId = "";
@@ -152,6 +159,7 @@ async function loadPoints(preferredPoint) {
   const version = resetSelection();
   nodeId = el("node-select").value;
   review.selectNode(session, nodeId, nodes.find(node => node.node_id === nodeId)?.name);
+  promptPanel.select(session, nodes.find(node => node.node_id === nodeId));
   points = [];
   options("point-select", [], label("正在加载…", "Loading…"));
   message("source-status");

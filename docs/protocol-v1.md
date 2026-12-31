@@ -112,9 +112,34 @@ Persist the caller-generated command UUID before submitting the write. Map the t
 
 The simulators and the optional BlueBird bridge share v1 uploads and the same edge queue. The bridge maps collector and tag identifiers to device and point IDs. The test above exercises the example payloads against a temporary cloud database.
 
-运行 `demo/run.py --management --bike` 可将工业泵站和只读单车网关同时接入一套云服务。两个节点都使用设备 `101`，各自维护自己的测点编号。泵站的 `1001` 是摄氏温度，单车的 `1001` 是电量百分比，单车的 `1002` 是是否停放的布尔值。同一个消费程序按完整地址订阅；云端同时校验节点身份与消费端授权范围。
+运行 `demo/run.py --management --bike` 可将工业泵站和单车网关同时接入一套云服务。两个节点都使用设备 `101`，各自维护自己的测点编号。泵站的 `1001` 是摄氏温度，单车的 `1001` 是电量百分比，单车的 `1002` 是是否停放的布尔值。同一个消费程序按完整地址订阅，云端同时校验节点身份与消费端授权范围。
 
-The optional bicycle gateway maps battery percentage and docked status to two telemetry points. Node identity scopes each device/point pair. A dashboard can subscribe to both gateways, while a bicycle-only key reads only its granted bicycle data. The bicycle example implements telemetry only.
+The optional bicycle gateway maps battery percentage and docked status to two telemetry points. Node identity scopes each device/point pair. A dashboard can subscribe to both gateways, while a bicycle-only key reads only its granted bicycle data.
+
+<a id="bike-prompt"></a>
+## 提示音下发 · Bicycle sound delivery
+
+每个单车节点有一个开锁提示音，路径为 `/api/v1/nodes/{node_id}/files/bike-prompt`。管理员使用管理令牌，设备使用自身节点令牌。网页管理员通过 `/api/management/nodes/{node_id}/files/bike-prompt` 访问下表的管理操作，写操作还需要同源检查和会话防伪令牌。测点读写权限不包含文件管理权限。
+
+Each bicycle node has one unlock sound slot at `/api/v1/nodes/{node_id}/files/bike-prompt`. Use the administrator bearer token for management and the node's own bearer token for edge operations. Browser administrators use the same management operations under `/api/management/nodes/{node_id}/files/bike-prompt` with a session, same-origin checks and CSRF protection on writes. Point grants confer no file access.
+
+| 身份 · Actor | 方法及相对路径 · Method and suffix | 行为 · Operation |
+| --- | --- | --- |
+| 节点 · Node | `POST /claim` | 上报当前版本并领取任务。Send `{"installed":null}` or an installed object with `version`, `sha256`, `plays`. First poll advertises support. The response contains `delivery` or null. |
+| 管理员 · Admin | `GET` | 查看能力、设备状态和最近 10 版。Returns `supported`, `installed` and up to ten recent `items`. |
+| 管理员 · Admin | `PUT /{delivery_id}` | 发送原始音频。Send raw `audio/wav` and a fresh UUID. Reuse that UUID and identical bytes on retry. |
+| 管理员 · Admin | `GET /{delivery_id}/preview` | 获取留存音频。Read retained audio for preview or resubmission under a new UUID. |
+| 管理员 · Admin | `POST /{delivery_id}/cancel` | 仅允许取消未领取任务。Cancel a pending delivery before claim. |
+| 节点 · Node | `GET /{delivery_id}/content` | 下载本节点已领取的文件。Download only the node's currently claimed sound from the configured cloud origin. |
+| 节点 · Node | `POST /{delivery_id}/result` | 提交回执。Return the manifest's `version`, `sha256` and one result `code`. |
+
+上传只接受单声道 16 位 PCM WAV，采样率 8–48 千赫，最长 10 秒，最大 512 KiB。云端按节点分配递增版本，保留最近 10 个版本的音频和最后成功应用的音频，较早任务保留元数据。重新下发旧音频会创建新版本。每个节点同时最多存在一个未完成任务。节点断网时排队等待，下载中断后从头重试。已领取任务等待原节点回执，长期失联时会阻止同一节点的新任务。
+
+Uploads accept mono 16-bit PCM WAV at 8–48 kHz, up to 10 seconds and 512 KiB. The cloud allocates increasing versions per node and retains the latest ten audio payloads plus the last applied sound. Older metadata remains for idempotency. Restoring a sound creates a new version. One pending or claimed task per node is allowed. Offline nodes can pick up queued tasks after reconnecting. Interrupted downloads restart in full. A claimed task blocks new deliveries until the node reports its result.
+
+`PENDING → CLAIMED → APPLIED / FAILED`，或 `PENDING → CANCELLED`。设备核对节点标识、版本、字节数、SHA-256 和音频格式。校验成功后，设备在同一事务中写入提示音和回执，读回校验后提交。断网重启后先补发未确认回执。校验失败时旧音频仍然有效。模拟开锁读取已安装的音频帧，下一次轮询上报播放次数。
+
+The gateway checks the target, version, size, SHA-256 and WAV structure. It writes the sound and receipt in one local transaction with readback before commit. `VERIFIED` marks success. `HASH_MISMATCH`, `INVALID_AUDIO` and `STALE_VERSION` leave the previous audio intact. On restart the gateway resends unacknowledged receipts before polling. Each simulated unlock reads the installed PCM frames and increments the counter reported at the next poll. The simulator does not drive a physical speaker.
 
 ## 分页历史读取 · Paged history
 

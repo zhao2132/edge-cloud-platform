@@ -15,6 +15,7 @@ from app.access import Principal, Role, require_admin
 from app.alarm_api import authorized_points, install_alarm_views, no_store
 from app.command_models import CommandView, ReleaseUnknown
 from app.database import connect
+from app.file_delivery import install_file_views
 from app.keys_api import install_key_views
 from app.models import DeviceId, NodeView
 from app.resource_scope import normalize_filter
@@ -296,5 +297,6 @@ def install_management_routes(application: FastAPI, node_view) -> None:
 
     install_key_views(router, read_admin, write_admin)
     install_alarm_views(targets, read_principal, write_admin)
+    install_file_views(targets, read_admin, write_admin)
     router.include_router(targets)
     application.include_router(router)

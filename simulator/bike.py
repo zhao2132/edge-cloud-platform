@@ -1,4 +1,4 @@
-"""Read-only simulated bicycle gateway using the project's v1 edge protocol."""
+"""Bicycle telemetry and versioned unlock prompts using the project's v1 edge protocol."""
 
 import argparse
 from contextlib import closing
@@ -10,6 +10,7 @@ import sys
 import time
 
 from cloud.edge_outbox import DeliveryError, TelemetryOutbox
+from .bike_prompt import BikePrompt
 from .node import NodeClient, ProtocolError, now, publish, timestamp
 
 
@@ -57,18 +58,24 @@ def main():
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with closing(sqlite3.connect(path)) as db:
             outbox = TelemetryOutbox(db, cloud.origin, cloud.node_id, "bike")
-            return run(cloud, outbox, args)
+            return run(cloud, outbox, BikePrompt(db, cloud.node_id), args)
     except (KeyError, ValueError, sqlite3.Error, OSError) as error:
         parser.error(str(error))
 
 
-def run(cloud, outbox, args):
+def run(cloud, outbox, prompt, args):
     print(f"Simulated bicycle gateway {cloud.node_id}: publishing battery_level and docked", flush=True)
     cycle = 0
     try:
         while True:
+            if cycle % 16 == 8:
+                try:
+                    prompt.unlock()
+                except ProtocolError as error:
+                    print(error, file=sys.stderr, flush=True)
             try:
                 cycle_once(cloud, outbox, cycle)
+                prompt.sync(cloud)
             except (ProtocolError, DeliveryError) as error:
                 print(f"{error} Pending telemetry: {outbox.pending}", file=sys.stderr, flush=True)
                 if args.once:

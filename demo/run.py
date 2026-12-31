@@ -274,7 +274,7 @@ def main():
     parser.add_argument("--port", type=int, default=0, help="loopback port (default: choose a free port)")
     parser.add_argument("--bluebird-config", type=Path, help="also read the points in this existing bridge config")
     parser.add_argument("--management", action="store_true", help="create temporary admin and temperature observer logins")
-    parser.add_argument("--bike", action="store_true", help="also start a read-only simulated bicycle gateway")
+    parser.add_argument("--bike", action="store_true", help="also start a bicycle gateway with unlock audio updates")
     parser.add_argument("--esp32", action="store_true", help="start a QEMU ESP32-C3 cooling station")
     parser.add_argument("--example-unknown", action="store_true", help="create one simulated unconfirmed pump receipt")
     parser.add_argument("--maintenance-data", type=Path, help="load a generated dataset into an isolated historical node")

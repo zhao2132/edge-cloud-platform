@@ -81,6 +81,21 @@ class NodeClient:
             raise ProtocolError("Expected a cloud response object")
         return result
 
+    def download(self, route, limit):
+        """Read bounded bytes only from the configured origin, without following redirects."""
+        with closing(self._connection(self._host, self._port, timeout=self.timeout)) as conn:
+            try:
+                conn.request("GET", route, headers={"Authorization": f"Bearer {self._token}"})
+                reply = conn.getresponse()
+                if reply.status != 200:
+                    raise ProtocolError(f"File download returned HTTP {reply.status}")
+                data = reply.read(limit + 1)
+                if reply.length or len(data) > limit:
+                    raise ProtocolError("Incomplete or oversized download")
+                return data
+            except (OSError, http.client.HTTPException) as exc:
+                raise ProtocolError("File download interrupted") from exc
+
 
 def publish(cloud, outbox, readings):
     return outbox.forward(readings, lambda route, body: cloud.post(route, body, expected=201))

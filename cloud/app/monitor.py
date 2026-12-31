@@ -12,6 +12,7 @@ def install_monitor_routes(app: FastAPI, repo: Path) -> None:
     files.update({f"sdk/{name}": sdk / name for name in ("index.js", "types.js", "stream.js")})
     management_files = {name: ui / name for name in (
         "manage.html", "management.css", "management.js", "api-keys.js", "unknown-commands.js", "i18n.js",
+        "bike-prompt.js",
     )}
     headers = {
         "Cache-Control": "no-cache",
