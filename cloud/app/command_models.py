@@ -1,12 +1,12 @@
 """Command contracts / 指令格式、状态和回执约定。"""
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
 
-from app.models import DeviceId, Name, ScalarValue
+from app.models import DeviceId, Name, ScalarValue, as_utc
 
 CommandStatus = Literal["PENDING", "CLAIMED", "SUCCEEDED", "FAILED", "UNKNOWN", "EXPIRED", "CANCELLED"]
 ResultCode = Literal[
@@ -54,7 +54,7 @@ class CommandResult(BaseModel):
     @field_validator("finished_at")
     @classmethod
     def utc_time(cls, value):
-        return value.astimezone(timezone.utc)
+        return as_utc(value)
 
     @model_validator(mode="after")
     def consistent_result(self):

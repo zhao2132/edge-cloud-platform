@@ -219,6 +219,11 @@ def test_real_migration_recovery_and_scoped_pagination(isolated_timescale, tmp_p
         assert page["has_more"] and page["next_cursor"] == "3" and page["through"] == "4"
         assert [r["event_id"] for r in page["events"]] == ["1", "3"]
         assert [r["event_id"] for r in client.get(route, headers=viewer).json()] == ["4", "3", "1"]
+        params = {"device_id": "301", "point_id": "1001", "order_by": "observed_at"}
+        observed = client.get(route, headers=viewer, params=params).raise_for_status().json()
+        assert [r["event_id"] for r in observed] == ["4", "1", "3"]
+        top = client.get(route, headers=viewer, params=dict(params, limit=2)).json()
+        assert top == observed[:2]
         assert ts.transfer_batch(settings) == 2
         tail = client.get(route + "/history", headers=viewer,
                           params={"after": page["next_cursor"], "through": page["through"]}).json()
@@ -267,3 +272,7 @@ def test_real_migration_recovery_and_scoped_pagination(isolated_timescale, tmp_p
         assert [int(r["event_id"]) for r in page["events"]] == list(range(1, 1001))
         assert page["through"] == "1105" and page["has_more"]
         assert len(client.get(route, headers=viewer).raise_for_status().json()) == 3
+        assert client.get(route, headers=viewer, params=params).json() == observed
+        points = client.get(path + "/points", headers=viewer).raise_for_status().json()
+        assert [p["point_id"] for p in points] == ["1001"]
+        assert points[0]["name"] == SAMPLE["name"]

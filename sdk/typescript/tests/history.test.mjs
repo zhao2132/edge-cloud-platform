@@ -61,6 +61,8 @@ test("invalid history inputs and an inconsistent page cannot advance a checkpoin
   assert.equal(requests, 0);
   for (const changes of [
     {through: "9223372036854775806"}, {next_cursor: last}, {has_more: true, events: []},
+    {events: [event(last, {value: null})]}, {events: [event(last, {quality: "bad"})]},
+    {events: [event(last, {observed_at: "invalid"})]},
     {has_more: "false"}, {events: [event(last), event("9007199254740994")]},
     {events: [event(after)]}, {events: [event(last, {node_id: "not-requested"})]},
     {events: [event(last, {point_id: "1002"})]},

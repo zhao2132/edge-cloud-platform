@@ -4,11 +4,13 @@ from contextlib import closing
 import json
 import sqlite3
 from uuid import uuid4
+from unittest.mock import Mock
 
 import pytest
 
 from cloud.edge_outbox import DeliveryError, OutboxFull, TelemetryOutbox
-from simulator.bike import readings
+from simulator.bike import cycle_once, readings
+from simulator.node import ProtocolError
 
 
 ORIGIN = "http://127.0.0.1:18080"
@@ -33,6 +35,7 @@ def pending(queue):
 @pytest.mark.parametrize("field,value", [
     ("sample_id", str(uuid4())), ("node_id", str(uuid4())), ("device_id", "102"), ("point_id", "1001"),
     ("quality", "ERROR"), ("value", 1), ("unit", "%"), ("event_id", "0"), ("event_id", True),
+    ("event_id", "001"), ("event_id", "9223372036854775808"),
     ("received_at", "no timezone"), ("type", "wrong"), ("observed_at", "2000-01-01T10:00:00Z"),
 ])
 def test_bad_ack_keeps_unconfirmed_sample_and_stops_in_order(queue, field, value):
@@ -88,3 +91,12 @@ def test_queue_cannot_be_reused_for_another_node_cloud_or_source(queue):
         with pytest.raises(ValueError):
             TelemetryOutbox(queue.db, *identity)
     assert pending(queue) == before
+
+
+def test_telemetry_backpressure_keeps_bicycle_delivery_available(queue):
+    cloud, prompt = Mock(node_id=NODE), Mock()
+    cloud.post.side_effect = [{}, ProtocolError("telemetry unavailable")]
+    with pytest.raises(ProtocolError, match="telemetry unavailable"):
+        cycle_once(cloud, queue, 0, prompt)
+    assert queue.pending == 2
+    prompt.sync.assert_called_once_with(cloud)

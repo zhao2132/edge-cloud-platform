@@ -82,6 +82,9 @@ def test_two_languages_consume_one_event_and_enforce_scope(live_cloud):
         ts_event = json.loads(peer.stdout)
         assert stream.recv(timeout=5) == ts_event
         assert client.query_telemetry(node_id, device_id=device, point_id=point, limit=1) == [ts_event]
+        assert client.query_telemetry(node_id, device_id=device, point_id=point, order_by="observed_at") == [ts_event]
+        assert client.list_points(node_id) == [dict(device_id=device, point_id=point, name=ts_event["name"],
+                                                   unit=ts_event["unit"])]
         assert client.get_command(node_id, command_id)["status"] == "PENDING"
 
         # Reusing the UUID across languages must return the same queued write.

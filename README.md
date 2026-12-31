@@ -41,6 +41,7 @@ flowchart LR
 - **Time-series history** with [TimescaleDB](docs/deployment.md#timescale), partitioning by observation time, resumable SQLite migration, scoped pagination across archived and pending records, and an administrator view of backlog and connection status.
 - **Device integration:** registered node identities, authenticated telemetry ingestion, heartbeat-based availability, a versioned protocol, and independent industrial and bicycle gateways.
 - **Offline telemetry:** the pump, bicycle and optional BlueBird bridge persist readings locally, then replay unacknowledged samples in order. The [v1 upload protocol](docs/protocol-v1.md) uses per-node sample IDs to return the original receipt after a lost response.
+- **Monitoring after reconnection** uses an authorized point catalog so quiet sensors remain visible. The chart orders readings by observation time, while history cursors still pick up late arrivals in commit order. [Dataset replay](analytics/README.md) can resume from a local checkpoint.
 - **Device control:** scoped write commands, unique command IDs, durable edge receipts, readback verification, and administrator review of unknown execution outcomes.
 - **Consumer access:** live WebSocket subscriptions, history pagination with observation-time filters and stable cursors, Python and TypeScript SDKs, and revocable API keys restricted to nodes and points.
 - **Web management:** Chinese/English language switching, live telemetry trends, configurable threshold alarms, role-based accounts, API key administration, and command review.

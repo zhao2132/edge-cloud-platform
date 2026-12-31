@@ -72,24 +72,28 @@ class TelemetryOutbox:
         for sequence, payload in rows:
             sample = json.loads(payload)
             ack = send(self.route, sample)
-            if not self._matches(sample, ack):
+            if not matches_receipt(self.node_id, sample, ack):
                 raise DeliveryError("Invalid telemetry acknowledgement. Reading retained.")
             with self.db:
                 self.db.execute("DELETE FROM telemetry_outbox WHERE sequence=?", (sequence,))
             self.delivered += 1
         return len(rows)
 
-    def _matches(self, sample, ack):
-        if not isinstance(ack, dict):
-            return False
-        try:
-            received = datetime.fromisoformat(ack["received_at"])
-            event = ack["event_id"]
-            return (received.utcoffset() is not None and isinstance(event, str)
-                    and event.isascii() and event.isdecimal() and 0 < len(event) <= 19 and int(event) > 0
-                    and ack["type"] == "telemetry" and ack["node_id"] == self.node_id
-                    and ack.get("unit") == sample.get("unit")
-                    and all(type(ack[key]) is type(value) and ack[key] == value
-                            for key, value in sample.items()))
-        except (KeyError, TypeError, ValueError, OverflowError):
-            return False
+
+def matches_receipt(node_id, sample, ack):
+    """Accept only the exact observation, including scalar type, under a valid cloud event ID."""
+    if not isinstance(ack, dict):
+        return False
+    try:
+        received = datetime.fromisoformat(ack["received_at"])
+        event = ack["event_id"]
+        return (received.utcoffset() is not None and isinstance(event, str)
+                and event.isascii() and event.isdecimal() and 0 < len(event) <= 19
+                and not event.startswith("0") and int(event) < 2**63
+                and ack["type"] == "telemetry" and ack["node_id"] == node_id
+                and ack.get("unit") == sample.get("unit")
+                and datetime.fromisoformat(ack["observed_at"]) == datetime.fromisoformat(sample["observed_at"])
+                and all(type(ack[key]) is type(value) and ack[key] == value
+                        for key, value in sample.items() if key != "observed_at"))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False

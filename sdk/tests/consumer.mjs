@@ -37,6 +37,8 @@ try {
   const event = await received.promise;
   assert.deepEqual(event, await upload.json());
   assert.deepEqual(await client.getTelemetry(node_id, { device_id, point_id, limit: 1 }), [event]);
+  assert.deepEqual(await client.getTelemetry(node_id, { device_id, point_id, order_by: "observed_at" }), [event]);
+  assert.deepEqual(await client.listPoints(node_id), [{device_id, point_id, name: event.name, unit: event.unit}]);
   process.stdout.write(JSON.stringify(event));
 } finally {
   stream.close();

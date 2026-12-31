@@ -1,5 +1,5 @@
 import { EdgeCloudClient } from "/monitor/sdk/index.js";
-import { selectCommandPoint } from "./command-panel.js";
+import { selectCommandPoint, updateCommandReading } from "./command-panel.js";
 import { bindLanguage, currentLocale, formatBoolean, formatSourceName, onLanguageChange, t } from "./i18n.js";
 
 const byId = id => document.getElementById(id);
@@ -181,6 +181,17 @@ function eventOrder(a, b) {
   return a.event_id.length - b.event_id.length ||
     (a.event_id === b.event_id ? 0 : a.event_id > b.event_id ? 1 : -1);
 }
+function fraction(event) {
+  return (/\.(\d+)/.exec(event.observed_at)?.[1] ?? "").padEnd(6, "0").slice(0, 6);
+}
+function elapsedMicros(a, b) {
+  // Subtract milliseconds first. Date.parse alone loses the last three digits.
+  return (Date.parse(a.observed_at) - Date.parse(b.observed_at)) * 1000 +
+    Number(fraction(a).slice(3)) - Number(fraction(b).slice(3));
+}
+function observationOrder(a, b) {
+  return elapsedMicros(a, b) || eventOrder(a, b);
+}
 function mergeEvents(events, target) {
   for (const e of events) {
     if (e.node_id === target.node_id && e.point_id === target.point_id && e.device_id === target.device_id) {
@@ -188,7 +199,7 @@ function mergeEvents(events, target) {
     }
   }
   if (readings.size > limit) {
-    const oldest = [...readings.values()].sort(eventOrder).slice(0, readings.size - limit);
+    const oldest = [...readings.values()].sort(observationOrder).slice(0, readings.size - limit);
     for (const e of oldest) readings.delete(e.event_id);
   }
   if (!paintId) paintId = requestAnimationFrame(() => { paintId = undefined; draw(); });
@@ -212,10 +223,10 @@ function trend(rows) {
   const digital = typeof newest?.value === "boolean";
   const plottable = e => (digital ? typeof e.value === "boolean" : Number.isFinite(e.value)) &&
     e.quality === "NORMAL" && (e.unit ?? "") === (newest?.unit ?? "");
-  const ordered = [...rows].sort((a, b) => Date.parse(a.observed_at) - Date.parse(b.observed_at) || eventOrder(a, b));
+  const ordered = rows;
   const values = ordered.filter(plottable).map(e => Number(e.value));
-  const xmin = ordered.length ? Date.parse(ordered[0].observed_at) : 0;
-  const xmax = newest ? Date.parse(ordered.at(-1).observed_at) : 0;
+  const first = ordered[0];
+  const span = newest ? elapsedMicros(newest, first) : 0;
   const ymin = !digital && values.length ? Math.min(...values) : 0;
   const ymax = !digital && values.length ? Math.max(...values) : 1;
   const constant = ymax === ymin;
@@ -223,7 +234,7 @@ function trend(rows) {
   const scale = Math.max(Math.abs(ymin), Math.abs(ymax)) || 1;
   const low = ymin / scale, high = ymax / scale;
   const left = 94, right = 740, top = 16, bottom = 174;
-  const x = e => xmin === xmax ? (left + right) / 2 : left + (Date.parse(e.observed_at) - xmin) / (xmax - xmin) * (right - left);
+  const x = e => span === 0 ? (left + right) / 2 : left + elapsedMicros(e, first) / span * (right - left);
   const y = e => constant ? (bottom + top) / 2 : bottom - (e.value / scale - low) / (high - low) * (bottom - top);
   const drawing = document.createDocumentFragment();
   const textAttrs = {fill:"#536c7c", "font-size":"13", "font-family":"system-ui, sans-serif"};
@@ -250,9 +261,11 @@ function trend(rows) {
       gap = false;
     }
     drawing.append(svg("path", {d:path, stroke:"#137c83", fill:"none", "stroke-width":"2.5", "stroke-linejoin":"round"}));
-    const formatter = xmax - xmin >= 86400000 ? dateFormat : timeFormat;
-    for (const [px, stamp, anchor] of (xmin !== xmax ? [[left,xmin,"start"],[right,xmax,"end"]] : [[(left+right)/2,xmin,"middle"]])) {
-      drawing.append(svg("text", {...textAttrs, x:px, y:200, "text-anchor":anchor}, formatter.format(stamp)));
+    const formatter = span >= 86_400_000_000 ? dateFormat : timeFormat;
+    const ticks = span ? [[left, first, "start"], [right, newest, "end"]] : [[(left + right) / 2, first, "middle"]];
+    for (const [px, event, anchor] of ticks) {
+      const label = formatter.format(Date.parse(event.observed_at)) + (span && span < 1_000_000 ? "." + fraction(event) : "");
+      drawing.append(svg("text", {...textAttrs, x:px, y:200, "text-anchor":anchor}, label));
     }
   }
   empty.hidden = values.length > 0;
@@ -260,8 +273,9 @@ function trend(rows) {
   plot.replaceChildren(drawing);
 }
 function draw() {
-  const rows = [...readings.values()].sort(eventOrder);
+  const rows = [...readings.values()].sort(observationOrder);
   const last = rows.at(-1);
+  if (last) updateCommandReading(watchedTarget, last);
   if (last) byId("point-name").textContent = formatSourceName(last.name) + " · " + pointKey(last);
   else if (watchedTarget) {
     const name = points.get(pointKey(watchedTarget))?.name;
@@ -329,7 +343,7 @@ async function watch() {
     badge("live-status", "live", "实时订阅中", "Live subscription");
   } catch (error) { ended(error); return; }
   try {
-    const history = await api.getTelemetry(nodeId, {device_id, point_id, limit});
+    const history = await api.getTelemetry(nodeId, {device_id, point_id, limit, order_by: "observed_at"});
     if (seq === revision) mergeEvents(history, target);
   } catch (error) {
     if (seq === revision && !failure(error)) message("实时订阅已连接，历史数据读取失败。可点击「订阅测点」重试。",
@@ -356,22 +370,22 @@ async function selectNode(previousPoint) {
   nodeInfo(node);
   if (!node || !api) { choice.replaceChildren(localizedOption("暂无节点", "No nodes")); return; }
   try {
-    const history = await api.getTelemetry(node.node_id, {limit});
+    const catalog = await api.listPoints(node.node_id);
     if (seq !== revision) return;
-    for (const e of history) if (!points.has(pointKey(e))) points.set(pointKey(e), e);
+    for (const entry of catalog) points.set(pointKey(entry), entry);
   } catch (error) {
     if (seq !== revision || failure(error)) return;
     message("测点列表读取失败，可输入编号直接订阅或刷新节点。",
       "Points could not be retrieved. Enter IDs manually to subscribe or refresh nodes.");
   }
-  choice.replaceChildren(...[...points].map(([key, e]) => sourceOption(e.name, key, true)),
+  choice.replaceChildren(...[...points].map(([key, e]) => e.name ? sourceOption(e.name, key, true) : option(key, key)),
     localizedOption("手动输入编号…", "Enter IDs manually…", "manual"));
   if (previousPoint && points.has(previousPoint)) choice.value = previousPoint;
   choice.disabled = byId("subscribe").disabled = false;
   showManual(choice.value === "manual");
   if (choice.value !== "manual") await watch();
-  else if (!byId("stream-message").textContent) message("最近记录中未发现测点。可输入设备、测点编号等待首条读数。",
-    "No points were found in recent records. Enter device and point IDs to wait for the first reading.");
+  else if (!byId("stream-message").textContent) message("尚未发现测点。可输入设备、测点编号等待首条读数。",
+    "No points found. Enter device and point IDs to wait for the first reading.");
 }
 async function loadNodes(api, refresh = false) {
   if (refreshing || api !== client) return;
@@ -461,7 +475,7 @@ onLanguageChange(() => {
   }
   for (const item of byId("point-select").options) {
     const event = points.get(item.value);
-    if (event) item.textContent = formatSourceName(event.name) + " · " + item.value;
+    if (event?.name) item.textContent = formatSourceName(event.name) + " · " + item.value;
   }
   if (shownAlarms) showAlarms(shownAlarms.rule, shownAlarms.active, shownAlarms.resolved);
   draw();

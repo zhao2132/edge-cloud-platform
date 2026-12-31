@@ -78,3 +78,34 @@ test("abort during handshake and revocation after acknowledgement settle differe
   assert.equal(errors[0].code, "AUTHENTICATION_FAILED");
   assert.equal(socket.readyState, 3);
 });
+
+test("reject mismatched responses before updating the monitor", async t => {
+  const client = new EdgeCloudClient("http://127.0.0.1", key);
+  const previous = {fetch: globalThis.fetch, WebSocket: globalThis.WebSocket};
+  t.after(() => Object.assign(globalThis, previous));
+  const wrong = { ...point, point_id: "42", event_id: "1", type: "telemetry", spec_version: "1.0",
+    name: "speed", value: 7, quality: "NORMAL", observed_at: "2026-12-30T10:00:00Z", received_at: "2026-12-30T10:00:01Z" };
+  globalThis.fetch = async () => Response.json([wrong]);
+  assert.throws(() => client.getTelemetry(node, { order_by: "observed_at" }), { code: "INVALID_ARGUMENT" });
+  await assert.rejects(client.getTelemetry(node, point), { code: "INVALID_RESPONSE" });
+  assert.throws(() => client.subscribe([point, {...point, point_id:"01001"}], assert.fail, assert.fail),
+    { code: "INVALID_ARGUMENT" });
+  let socket;
+  globalThis.WebSocket = class {
+    static CLOSING = 2;
+    readyState = 1;
+    constructor() { socket = this; }
+    send() {}
+    close() { this.readyState = 3; }
+    receive(packet) { this.onmessage({ data: JSON.stringify(packet) }); }
+  };
+  const errors = [], events = [];
+  const subscribed = client.subscribe([point], event => events.push(event), error => errors.push(error));
+  socket.onopen();
+  socket.receive({ type:"subscribed", spec_version:"1.0", mode:"live", targets:[point] });
+  await subscribed;
+  socket.receive(wrong);
+  assert.equal(socket.readyState, 3);
+  assert.equal(errors[0].code, "INVALID_RESPONSE");
+  assert.deepEqual(events, []);
+});

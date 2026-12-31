@@ -1,5 +1,4 @@
 """Project protocol v1 / 项目公共数据契约，不宣称行业协议认证。"""
-from datetime import timezone
 import json
 from typing import Annotated, Literal
 from uuid import UUID
@@ -9,7 +8,8 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints, UU
 
 from app.access import Principal, require_principal
 from app.command_models import CommandCreate, CommandResult
-from app.models import DeviceId, Name, Quality, ScalarValue, TelemetryCreate, Unit
+from app.models import DeviceId, Name, Quality, ScalarValue, TelemetryCreate, Unit, as_utc
+from app.points import PointView, point_catalog
 from app.telemetry_store import SampleConflict, query_history, query_readings
 
 
@@ -37,7 +37,7 @@ class TelemetryV1(BaseModel):
     @field_validator('observed_at')
     @classmethod
     def utc(cls, value):
-        return value.astimezone(timezone.utc)
+        return as_utc(value)
 
     def legacy(self):
         body = self.model_dump(exclude={'spec_version', 'device_id', 'point_id', 'sample_id'})
@@ -98,6 +98,9 @@ def install_contract_routes(application, require_node):
             'sample_id': 'Optional UUIDv4 per node and observation. Retry the same payload and ID for the original 201 acknowledgement. Different content returns 409. Omit for append-only writes.',
             'delivery': 'Live stream of committed records only; reconnect does not replay missed records.',
             'ingestion': 'POST /api/v1/nodes/{node_id}/telemetry',
+            'points': 'GET /api/v1/nodes/{node_id}/points (authorized observed or configured points)',
+            'recent_order': 'Default event_id descending. For one point, order_by=observed_at sorts by observation time then event_id, newest first.',
+            'bike_prompt': '/api/v1/nodes/{node_id}/files/bike-prompt (admin delivery and node polling)',
             'history': 'GET /api/v1/nodes/{node_id}/telemetry (latest 1..100 authorized records)',
             'history_pages': {
                 'method': 'GET', 'path': '/api/v1/nodes/{node_id}/telemetry/history',
@@ -136,13 +139,22 @@ def install_contract_routes(application, require_node):
             event['sample_id'] = row['sample_id']
         return event
 
+    @application.get('/api/v1/nodes/{node_id}/points', response_model=list[PointView],
+                     tags=['Consumers / 数据消费'])
+    def points(node_id: UUID, request: Request, response: Response,
+               principal: Annotated[Principal, Depends(require_principal)]):
+        response.headers['Cache-Control'] = 'no-store'
+        return point_catalog(request.app.state.settings.database_path, principal, node_id)
+
     @application.get('/api/v1/nodes/{node_id}/telemetry', response_model=list[TelemetryEvent],
                      tags=['Consumers / 数据消费'])
     def readings(node_id: UUID, request: Request, principal: Annotated[Principal, Depends(require_principal)],
                  limit: Annotated[int, Query(ge=1, le=100)] = 20,
-                 device_id: DeviceId | None = None, point_id: DeviceId | None = None):
+                 device_id: DeviceId | None = None, point_id: DeviceId | None = None,
+                 order_by: Literal['event_id', 'observed_at'] = 'event_id'):
         return [event_from_row(row) for row in query_readings(
-            request.app.state.settings, principal, node_id, limit, device_id, point_id)]
+            request.app.state.settings, principal, node_id, limit, device_id, point_id,
+            by_observation=order_by == 'observed_at')]
 
     @application.get('/api/v1/nodes/{node_id}/telemetry/history', response_model=HistoryPage,
                      tags=['Consumers / 数据消费'])

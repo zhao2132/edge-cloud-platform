@@ -1,14 +1,24 @@
 import { CloudError } from "./types.js";
 import type { PointTarget, Subscription, TelemetryEvent } from "./types.js";
 
-function isTelemetry(msg: Record<string, unknown>): msg is Record<string, unknown> & TelemetryEvent {
+function decimal(value: unknown, max: bigint): value is string {
+  return typeof value === "string" && /^(?:0|[1-9][0-9]{0,19})$/.test(value) && BigInt(value) <= max;
+}
+
+function timestamp(value: unknown): boolean {
+  return typeof value === "string" && /(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
+}
+
+export function isTelemetry(value: unknown): value is TelemetryEvent {
+  if (!value || typeof value !== "object") return false;
+  const msg = value as Record<string, unknown>;
   return msg.type === "telemetry" && msg.spec_version === "1.0" &&
-    typeof msg.event_id === "string" && typeof msg.node_id === "string" &&
-    typeof msg.device_id === "string" && typeof msg.point_id === "string" &&
-    typeof msg.name === "string" && (msg.unit === undefined || msg.unit === null || typeof msg.unit === "string") &&
+    decimal(msg.event_id, 9223372036854775807n) && msg.event_id !== "0" && typeof msg.node_id === "string" &&
+    decimal(msg.device_id, 18446744073709551615n) && decimal(msg.point_id, 18446744073709551615n) &&
+    typeof msg.name === "string" && Boolean(msg.name.trim()) && (msg.unit == null || typeof msg.unit === "string") &&
     (msg.quality === "NORMAL" || msg.quality === "ERROR" || msg.quality === "LOST") &&
-    (typeof msg.value === "number" || typeof msg.value === "boolean" || typeof msg.value === "string") &&
-    typeof msg.observed_at === "string" && typeof msg.received_at === "string";
+    (Number.isFinite(msg.value) || typeof msg.value === "boolean" || typeof msg.value === "string") &&
+    timestamp(msg.observed_at) && timestamp(msg.received_at);
 }
 
 export function openStream(url: URL, apiKey: string, targets: PointTarget[],
@@ -75,7 +85,8 @@ export function openStream(url: URL, apiKey: string, targets: PointTarget[],
         ready = true;
         clearTimeout(timer);
         resolve({ close: cancel });
-      } else if (ready && isTelemetry(msg)) {
+      } else if (ready && isTelemetry(msg) && targets.some(target => target.node_id === msg.node_id &&
+          target.device_id === msg.device_id && target.point_id === msg.point_id)) {
         try {
           onEvent(msg);
         } catch {

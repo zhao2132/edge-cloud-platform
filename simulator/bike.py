@@ -35,13 +35,17 @@ def readings(cycle):
     return samples
 
 
-def cycle_once(cloud, outbox, cycle):
+def cycle_once(cloud, outbox, cycle, prompt):
     try:
         cloud.post(f"/api/nodes/{cloud.node_id}/heartbeat", {})
     except ProtocolError:
         outbox.enqueue(readings(cycle))
         raise
-    publish(cloud, outbox, readings(cycle))
+    # History backpressure can reject telemetry while file receipts are healthy.
+    try:
+        publish(cloud, outbox, readings(cycle))
+    finally:
+        prompt.sync(cloud)
 
 
 def main():
@@ -74,8 +78,7 @@ def run(cloud, outbox, prompt, args):
                 except ProtocolError as error:
                     print(error, file=sys.stderr, flush=True)
             try:
-                cycle_once(cloud, outbox, cycle)
-                prompt.sync(cloud)
+                cycle_once(cloud, outbox, cycle, prompt)
             except (ProtocolError, DeliveryError) as error:
                 print(f"{error} Pending telemetry: {outbox.pending}", file=sys.stderr, flush=True)
                 if args.once:

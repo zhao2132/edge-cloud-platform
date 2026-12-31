@@ -52,6 +52,10 @@ For resumable uploads, add the optional `sample_id` field to the example above. 
 
 `GET /api/v1/nodes/{node}/telemetry?device_id=101&point_id=1001&limit=20` 返回按入库顺序从新到旧的授权记录。`limit` 范围是 1–100，默认为 20。省略设备和测点两个参数可查询该节点可见的记录。
 
+`GET /api/v1/nodes/{node}/points` 列出授权范围内有读数、归档记录或告警规则的测点，包含 `device_id`、`point_id` 和可为空的 `name`、`unit`。指定设备和测点时，可给上述遥测查询追加 `&order_by=observed_at`，按采样时间倒序取值，同一时刻按事件编号倒序排列。离线补传不会把较早的样本顶到看板首位。默认排序仍为 `event_id`，分页游标和实时推送仍按入库顺序工作。
+
+Use `GET /api/v1/nodes/{node}/points` to discover authorized points with readings, archived data or alarm rules. Each entry has a device ID, point ID and nullable name and unit. For one device and point, add `&order_by=observed_at` to the recent readings request to show the latest observations first, breaking ties by descending event ID. The default remains `event_id`. Paged history and live delivery always follow commit order so consumers can still discover late uploads.
+
 连接 `/api/v1/stream`，依次发送以下两个 JSON 文本帧。将 `<api_key>` 和 `<node_id>` 替换为当前值。第一帧之后直接发第二帧，服务器在接受订阅后才确认。浏览器来源需列入服务的 `CLOUD_STREAM_ALLOWED_ORIGINS`。
 
 <!-- example: authenticate -->

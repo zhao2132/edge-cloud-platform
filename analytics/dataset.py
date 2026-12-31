@@ -22,8 +22,8 @@ def _validate(samples, start):
         raise ValueError(f"samples must be an integer of at least {MIN_SAMPLES}")
     if not isinstance(start, datetime) or start.utcoffset() is None:
         raise ValueError("start must be a timezone-aware timestamp")
-    start = start.astimezone(timezone.utc)
     try:
+        start = start.astimezone(timezone.utc)
         start + timedelta(minutes=samples - 1)
     except OverflowError as error:
         raise ValueError("sample times exceed the supported date range") from error

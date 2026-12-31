@@ -14,6 +14,18 @@ export interface PointTarget {
   point_id: string;
 }
 
+export interface PointView {
+  device_id: string;
+  point_id: string;
+  name: string | null;
+  unit: string | null;
+}
+
+export interface RecentTelemetryQuery extends TelemetryQuery {
+  /** Observation time requires both device and point identifiers. */
+  order_by?: "event_id" | "observed_at";
+}
+
 export interface TelemetryEvent extends PointTarget {
   type: "telemetry";
   spec_version: "1.0";

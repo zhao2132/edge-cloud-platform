@@ -54,7 +54,8 @@ Pass a scoped key at runtime and keep it in memory. Serve the browser app and th
 | Operation | Python | TypeScript |
 | --- | --- | --- |
 | List visible nodes | `list_nodes` | `listNodes` |
-| Read latest authorized events, newest first (1–100) | `query_telemetry` | `getTelemetry` |
+| Discover authorized points, including idle or archived points and configured alarm targets | `list_points` | `listPoints` |
+| Read 1–100 recent events in commit order, or set `order_by` to `observed_at` for one device and point | `query_telemetry` | `getTelemetry` |
 | Read a chronological snapshot or resume stored telemetry (1–1000 per page in record order) | `get_history_page` | `getHistoryPage` |
 | Subscribe to 1–20 specific points | `subscribe` | `subscribe` |
 | Submit a write with a caller-supplied UUID | `create_command` | `createCommand` |

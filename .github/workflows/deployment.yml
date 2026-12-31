@@ -32,11 +32,12 @@ jobs:
           python-version: '3.12'
       - name: Verify migration and interrupted archive commits
         if: matrix.history == 'timescale'
+        working-directory: cloud
         env:
-          PYTHONPATH: .:cloud
+          PYTHONPATH: ..:.
           RUN_TIMESCALE_TESTS: '1'
         run: |
-          python -m pip install -r cloud/requirements-dev.txt
-          python -m pytest -q cloud/tests/test_timeseries.py
+          python -m pip install -r requirements-dev.txt
+          python -m pytest -q tests/test_timeseries.py
       - name: Run isolated end-to-end deployment test
         run: node demo/verify_deployment.cjs ${{ matrix.history == 'timescale' && '--timescale' || '' }}

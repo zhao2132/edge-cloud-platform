@@ -455,6 +455,11 @@ async function run() {
   verify(typeof operator.api_key === "string" && operator.role === "operator", "Operator key was not created.");
   await request(base, commandRoute(initial.pump), { token: viewer, body: commandBody(31), status: 403 });
   await request(base, commandRoute(initial.bike), { token: operator.api_key, body: commandBody(31), status: 403 });
+  const pumpApi = "/api/v1/nodes/" + initial.pump;
+  const allowed = await request(base, pumpApi + "/points", { token: operator.api_key });
+  verify(allowed.length === 1 && allowed[0].device_id === "101" && allowed[0].point_id === "1001",
+    "Monitoring catalog must include only the operator's granted point.");
+  await request(base, "/api/v1/nodes/" + initial.bike + "/points", { token: operator.api_key, status: 403 });
   pass("browser login, CSRF verification, scoped operator and read-only viewer authorization");
 
   const receipt = await writePump(base, operator.api_key, initial.pump, 31);
@@ -483,6 +488,11 @@ async function run() {
   verify(restored.pump === initial.pump && restored.bike === initial.bike, "Node identities changed after restart.");
   await verifyReplay(base, viewer, restored, backlog);
   pass("pump and bicycle retain offline samples across recreation and replay each observation once");
+  const latest = await request(base, pumpApi + "/telemetry?device_id=101&point_id=1001&order_by=observed_at&limit=1",
+    { token: operator.api_key });
+  verify(latest.length === 1 && latest[0].value === 31 && latest[0].point_id === "1001",
+    "The monitor lost the latest pump observation after replay.");
+  pass("scoped point catalog and latest observed value after replay");
   const restoredAdmin = await signIn(base, restoredAccess);
   await verifyStoredPrompt(base, restoredAdmin, prompt);
   const restoredReceipt = await request(base, commandRoute(initial.pump) + "/" + receipt.command_id,

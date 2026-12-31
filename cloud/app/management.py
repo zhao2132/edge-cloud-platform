@@ -12,7 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from app import browser_accounts as accounts, commands_api
 from app.access import Principal, Role, require_admin
-from app.alarm_api import authorized_points, install_alarm_views, no_store
+from app.alarm_api import install_alarm_views, no_store
+from app.points import PointView, point_catalog
 from app.command_models import CommandView, ReleaseUnknown
 from app.database import connect
 from app.file_delivery import install_file_views
@@ -44,13 +45,6 @@ class HistoryStorageView(BaseModel):
     pending: int
     capacity: int | None
     archived_through: str | None
-
-
-class PointView(BaseModel):
-    device_id: DeviceId
-    point_id: DeviceId
-    name: str | None
-    unit: str | None
 
 
 class ReviewedCommand(CommandView):
@@ -266,34 +260,7 @@ def install_management_routes(application: FastAPI, node_view) -> None:
 
     @targets.get("/points", response_model=list[PointView])
     def points(node_id: UUID, request: Request, principal: Annotated[Principal, Depends(read_principal)]):
-        with connect(request.app.state.settings.database_path) as db:
-            scope, args = authorized_points(db, principal, node_id, None, None)
-            node = str(node_id)
-            # List all observed or configured points; a busy point cannot crowd out an idle one.
-            rows = db.execute(f"""
-                WITH candidates AS (
-                    SELECT collector_id, tag_id, record_id, name, unit FROM telemetry
-                    WHERE node_id=? AND ({scope})
-                    UNION ALL
-                    SELECT collector_id, tag_id, record_id, name, unit FROM history_points
-                    WHERE node_id=? AND ({scope})
-                ), latest AS (
-                    SELECT collector_id, tag_id, name, unit FROM (
-                        SELECT *, ROW_NUMBER() OVER (
-                            PARTITION BY collector_id,tag_id ORDER BY record_id DESC) AS rank
-                        FROM candidates
-                    ) WHERE rank=1
-                ), known AS (
-                    SELECT collector_id, tag_id FROM latest UNION
-                    SELECT collector_id, tag_id FROM alarm_rules WHERE node_id=? AND ({scope})
-                )
-                SELECT k.collector_id AS device_id, k.tag_id AS point_id, l.name,
-                       COALESCE(l.unit, r.unit) AS unit
-                FROM known k LEFT JOIN latest l USING(collector_id, tag_id)
-                LEFT JOIN alarm_rules r ON r.node_id=? AND r.collector_id=k.collector_id AND r.tag_id=k.tag_id
-                ORDER BY length(k.collector_id), k.collector_id, length(k.tag_id), k.tag_id
-                """, (node, *args, node, *args, node, *args, node))
-            return [dict(row) for row in rows]
+        return point_catalog(request.app.state.settings.database_path, principal, node_id)
 
     install_key_views(router, read_admin, write_admin)
     install_alarm_views(targets, read_principal, write_admin)

@@ -3,7 +3,6 @@
 from contextlib import closing, contextmanager
 import sqlite3
 
-from bridge.config import BridgeError
 from bridge.journal import CommandJournal
 from bridge.worker import CommandCycleResult, outcome, run_locked_cycle
 from cloud.edge_outbox import TelemetryOutbox
@@ -54,10 +53,14 @@ def gateway_state(path, cloud):
 def cycle(cloud, board, journal, outbox):
     try:
         cloud.post(f"/api/nodes/{cloud.node_id}/heartbeat", {})
-        run_locked_cycle(journal, cloud.post, lambda command: execute(board, command), CommandCycleResult())
-    except (ProtocolError, BridgeError):
+    except ProtocolError:
         outbox.enqueue(readings(board.read(advance=True)))
         raise
-    state = board.read(advance=True)
-    publish(cloud, outbox, readings(state))
+    # A delayed command acknowledgement must not stop cooling telemetry or
+    # alarm recovery when the ingestion endpoint itself is still healthy.
+    try:
+        run_locked_cycle(journal, cloud.post, lambda command: execute(board, command), CommandCycleResult())
+    finally:
+        state = board.read(advance=True)
+        publish(cloud, outbox, readings(state))
     return state

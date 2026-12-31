@@ -259,6 +259,20 @@ class HistorySnapshot:
         return self.pg.execute(f"""SELECT COALESCE(MAX(record_id),0) AS latest FROM edge_history.telemetry
             WHERE {where.replace('?', '%s')} AND record_id<=%s""", [*args, self.through]).fetchone()["latest"]
 
+    def observations(self, where, args, limit):
+        # Replay may interleave old and new observations across the archive boundary.
+        # Take at most 'limit' from each side of this snapshot, then merge in UTC.
+        params = [*args, self.through, limit]
+        rows = [dict(row) for row in self.db.execute(f"""SELECT * FROM telemetry
+            WHERE {where} AND record_id>? ORDER BY observed_at DESC,record_id DESC LIMIT ?""", params)]
+        if self.pg is not None:
+            archived = self.pg.execute(f"""SELECT * FROM edge_history.telemetry
+                WHERE {where.replace('?', '%s')} AND record_id<=%s
+                ORDER BY observed_at DESC,record_id DESC LIMIT %s""", params)
+            rows.extend(_decoded(row) for row in archived)
+            rows.sort(key=lambda r: (r["observed_at"], r["record_id"]), reverse=True)
+        return rows[:limit]
+
     def page(self, where, args, limit, *, newest=False):
         # The two ID intervals are disjoint, so never overfetch or sort a
         # whole archive in Python. Only application-built SQL fragments enter.

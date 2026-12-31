@@ -1,6 +1,7 @@
 import { CloudError } from "./types.js";
 import type { AlarmIncident, AlarmQuery, AlarmRule, CommandView, NodeView, PointCommandState, PointTarget, Subscription, TelemetryEvent, TelemetryHistoryPage, TelemetryHistoryQuery, TelemetryQuery, WriteCommand } from "./types.js";
-import { openStream } from "./stream.js";
+import type { PointView, RecentTelemetryQuery } from "./types.js";
+import { isTelemetry, openStream } from "./stream.js";
 export * from "./types.js";
 
 function uuid(value: string): string {
@@ -52,7 +53,7 @@ function validateHistoryPage(page: TelemetryHistoryPage, nodeId: string, after: 
     let previous = BigInt(after);
     for (const event of page.events) {
       const id = historyCursor(event?.event_id);
-      if (id !== event.event_id || BigInt(id) <= previous || BigInt(id) > BigInt(upper) ||
+      if (!isTelemetry(event) || id !== event.event_id || BigInt(id) <= previous || BigInt(id) > BigInt(upper) ||
           event.type !== "telemetry" || event.spec_version !== "1.0" || event.node_id !== nodeId ||
           (device !== undefined && (event.device_id !== device || event.point_id !== point))) throw invalid;
       previous = BigInt(id);
@@ -141,8 +142,29 @@ export class EdgeCloudClient {
     return "/api/v1/nodes/" + uuid(nodeId) + "/" + resource + (filters.size ? "?" + filters : "");
   }
 
-  getTelemetry(nodeId: string, query: TelemetryQuery = {}): Promise<TelemetryEvent[]> {
-    return this.#request(this.#pointQuery(nodeId, "telemetry", query));
+  listPoints(nodeId: string): Promise<PointView[]> {
+    return this.#request("/api/v1/nodes/" + uuid(nodeId) + "/points");
+  }
+
+  getTelemetry(nodeId: string, query: RecentTelemetryQuery = {}): Promise<TelemetryEvent[]> {
+    const node = uuid(nodeId), limit = query.limit ?? 20;
+    let path = this.#pointQuery(node, "telemetry", query);
+    const device = query.device_id === undefined ? undefined : deviceId(query.device_id);
+    const point = query.point_id === undefined ? undefined : deviceId(query.point_id);
+    if (query.order_by !== undefined && query.order_by !== "event_id") {
+      if (query.order_by !== "observed_at" || device === undefined) {
+        throw new CloudError("INVALID_ARGUMENT", "Observation order requires a specific point.");
+      }
+      path += "&order_by=observed_at";
+    }
+    return this.#request<TelemetryEvent[]>(path).then(events => {
+      if (!Array.isArray(events) || events.length > limit || events.some(event =>
+          !isTelemetry(event) || event.node_id !== node ||
+          (device !== undefined && (event.device_id !== device || event.point_id !== point)))) {
+        throw new CloudError("INVALID_RESPONSE", "Inconsistent telemetry response.");
+      }
+      return events;
+    });
   }
 
   /** Read one ascending page. Persist its cursor only after committing the events. */
@@ -223,6 +245,9 @@ export class EdgeCloudClient {
     const points = targets.map(t => ({
       node_id: uuid(t.node_id), device_id: deviceId(t.device_id), point_id: deviceId(t.point_id),
     }));
+    if (new Set(points.map(p => JSON.stringify(p))).size !== points.length) {
+      throw new CloudError("INVALID_ARGUMENT", "Subscription targets must be distinct.");
+    }
     const url = new URL("/api/v1/stream", this.#origin);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     return openStream(url, this.#apiKey, points, onEvent, onError, signal);

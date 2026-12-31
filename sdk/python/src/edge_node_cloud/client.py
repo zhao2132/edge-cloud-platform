@@ -58,6 +58,27 @@ def _history_time(value: datetime | str) -> datetime:
     raise ValueError("Expected a timezone-aware ISO 8601 timestamp or datetime.")
 
 
+def _valid_event(event):
+    """Check a v1 reading before it reaches a callback or a durable checkpoint."""
+    if not isinstance(event, dict):
+        return False
+    try:
+        value = event["value"]
+        return (event["type"] == "telemetry" and event["spec_version"] == "1.0"
+                and _uuid(event["node_id"]) == event["node_id"]
+                and _identifier(event["device_id"]) == event["device_id"]
+                and _identifier(event["point_id"]) == event["point_id"]
+                and _history_cursor(event["event_id"]) == event["event_id"] != "0"
+                and isinstance(event["name"], str) and bool(event["name"].strip())
+                and (event.get("unit") is None or isinstance(event["unit"], str))
+                and event["quality"] in ("NORMAL", "ERROR", "LOST")
+                and (type(value) in (str, int, bool) or type(value) is float and math.isfinite(value))
+                and all(isinstance(event[key], str) and _history_time(event[key])
+                        for key in ("observed_at", "received_at")))
+    except (KeyError, ValueError, TypeError):
+        return False
+
+
 def _validate_history_page(page, *, node_id, device_id, point_id, after, through, limit):
     """Protect consumer checkpoints against inconsistent cursor envelopes."""
     invalid = CloudError("INVALID_RESPONSE")
@@ -73,7 +94,7 @@ def _validate_history_page(page, *, node_id, device_id, point_id, after, through
             raise invalid
         previous = int(after)
         for event in events:
-            if not isinstance(event, dict):
+            if not _valid_event(event):
                 raise invalid
             event_id = _history_cursor(event.get("event_id"))
             if (event_id != event["event_id"] or not previous < int(event_id) <= int(upper)
@@ -131,7 +152,8 @@ class _SingleOriginHandshake(reconnect):
 class Subscription(Iterator[dict]):
     """A live subscription. Use as a context manager to release its connection."""
 
-    def __init__(self, handshake: _SingleOriginHandshake):
+    def __init__(self, handshake: _SingleOriginHandshake, targets):
+        self._targets = {(t["node_id"], t["device_id"], t["point_id"]) for t in targets}
         self._handshake = handshake
         self._connection = handshake.__enter__()
         self._closed = False
@@ -178,7 +200,8 @@ class Subscription(Iterator[dict]):
             raise CloudError("STREAM_CLOSED")
         try:
             event = self._frame(timeout)
-            if event.get("type") != "telemetry" or event.get("spec_version") != "1.0":
+            if (not _valid_event(event)
+                    or (event["node_id"], event["device_id"], event["point_id"]) not in self._targets):
                 raise CloudError("INVALID_RESPONSE")
             return event
         except CloudError as error:
@@ -246,17 +269,33 @@ class CloudClient:
         query = urlencode({"after": after, "limit": limit})
         return self._request("GET", f"/api/v1/nodes/{_uuid(node_id)}/alarm-events?{query}", collection=True)
 
+    def list_points(self, node_id: str | UUID) -> list[dict]:
+        """Include idle points and points configured before their first sample."""
+        return self._request("GET", f"/api/v1/nodes/{_uuid(node_id)}/points", collection=True)
+
     def query_telemetry(self, node_id: str | UUID, *, device_id: str | None = None,
-                        point_id: str | None = None, limit: int = 20) -> list[dict]:
+                        point_id: str | None = None, limit: int = 20, order_by: str = "event_id") -> list[dict]:
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("Limit must be an integer between 1 and 100.")
         if (device_id is None) != (point_id is None):
             raise ValueError("Supply device_id and point_id together.")
         params = {"limit": str(limit)}
+        if order_by not in ("event_id", "observed_at") or (order_by == "observed_at" and device_id is None):
+            raise ValueError("Use event_id or observed_at with a specific device and point.")
+        if order_by == "observed_at":
+            params["order_by"] = order_by
         if device_id is not None:
             params.update(device_id=_identifier(device_id), point_id=_identifier(point_id))
-        path = f"/api/v1/nodes/{_uuid(node_id)}/telemetry?{urlencode(params)}"
-        return self._request("GET", path, collection=True)
+        node = _uuid(node_id)
+        path = f"/api/v1/nodes/{node}/telemetry?{urlencode(params)}"
+        events = self._request("GET", path, collection=True)
+        if len(events) > limit or any(
+            not _valid_event(event) or event["node_id"] != node
+            or (device_id is not None and (event["device_id"], event["point_id"])
+                != (params["device_id"], params["point_id"])) for event in events
+        ):
+            raise CloudError("INVALID_RESPONSE")
+        return events
 
     def get_history_page(self, node_id: str | UUID, *, after: str = "0",
                          through: str | None = None, device_id: str | None = None,
@@ -332,7 +371,7 @@ class CloudClient:
             # Enter once and close with the subscription; iteration would enable reconnect.
             subscription = Subscription(_SingleOriginHandshake(
                 url, proxy=None, logger=_wire_logger, open_timeout=self._timeout, close_timeout=self._timeout,
-            ))
+            ), normalized)
             try:
                 subscription._connection.send(json.dumps({"type": "authenticate", "api_key": self._key}))
                 subscription._connection.send(json.dumps({"type": "subscribe", "targets": normalized}))

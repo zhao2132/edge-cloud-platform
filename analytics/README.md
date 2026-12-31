@@ -46,7 +46,15 @@ The generator deliberately includes missing, duplicated and late samples, invali
 
 ## 导入与归档 · Replay and archive
 
-在仓库根目录，可将生成的文件通过 v1 上报接口导入一个已经注册的专用历史数据节点。设置该节点自己的 `CLOUD_URL`、`CLOUD_NODE_ID`、`CLOUD_NODE_TOKEN` 环境变量后运行 `python -m analytics.replay /tmp/pump-42.jsonl`。导入器按文件顺序发送遥测，原始标签留在本地文件。每次成功上传生成一个新事件；中断后重复发送可能产生重复记录。
+在仓库根目录，设置专用历史节点的 `CLOUD_URL`、`CLOUD_NODE_ID`、`CLOUD_NODE_TOKEN` 环境变量。按文件顺序导入遥测，原始标签留在本地。需要断点续传时运行以下命令，中断后原样重跑。
+
+```sh
+python -m analytics.replay /tmp/pump-42.jsonl --checkpoint analytics/data/pump-42.sqlite3
+```
+
+检查点绑定云端地址、节点和文件内容。发送前保存采样编号，收到匹配的回执后才推进进度。更换文件或目的地时使用新检查点。省略 `--checkpoint` 会从头导入，未携带采样编号的记录可能重复。
+
+Set the three node environment variables above and repeat the same command to resume. The checkpoint binds the cloud origin, node and file contents. Replay saves the sample ID before sending and advances only after a matching receipt. Use a new checkpoint for a different input or destination. Omitting the option starts at the beginning and can duplicate unkeyed readings.
 
 也可使用本地启动器，在临时云数据库创建历史数据节点并导入：
 

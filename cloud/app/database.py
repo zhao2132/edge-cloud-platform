@@ -149,6 +149,8 @@ def initialize(path: Path) -> None:
                            "ON telemetry(node_id, sample_id) WHERE sample_id IS NOT NULL")
         connection.execute("CREATE INDEX IF NOT EXISTS telemetry_target_recent "
                            "ON telemetry(node_id, collector_id, tag_id, record_id)")
+        connection.execute("CREATE INDEX IF NOT EXISTS telemetry_target_observed "
+                           "ON telemetry(node_id, collector_id, tag_id, observed_at DESC, record_id DESC)")
         # A row in history_state binds this control database to one archive.
         # With no binding the original standalone SQLite path is unchanged.
         connection.execute("""CREATE TABLE IF NOT EXISTS history_state (

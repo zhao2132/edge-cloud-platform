@@ -49,6 +49,8 @@ def test_lost_cloud_receipt_and_offline_samples_survive_restart(station, monkeyp
         if path.endswith("/result"):
             post(path, body, expected)
             raise ProtocolError("lost acknowledgement after cloud commit")
+        if path.endswith("/telemetry"):
+            raise ProtocolError("connection still offline")
         return post(path, body, expected)
 
     with gateway_state(state, client) as (journal, queue), monkeypatch.context() as fault:
@@ -68,6 +70,30 @@ def test_lost_cloud_receipt_and_offline_samples_survive_restart(station, monkeyp
     events = api("/api/v1/nodes/{node}/telemetry/history")["events"]
     assert len(events) == 9
     assert [event["value"] for event in events if event["point_id"] == "1003"] == [600, 1200, 1800]
+
+
+def test_receipt_outage_does_not_suppress_live_cooling_samples(station, monkeypatch):
+    client, board, api, state = station
+    target = fan_command(api)
+    post = client.post
+
+    def delayed(path, body, expected=200):
+        if path.endswith("/result"):
+            raise ProtocolError("receipt service offline")
+        return post(path, body, expected)
+
+    with gateway_state(state, client) as (journal, queue):
+        with monkeypatch.context() as fault:
+            fault.setattr(client, "post", delayed)
+            for _ in range(2):
+                with pytest.raises(ProtocolError, match="receipt service"):
+                    cycle(client, board, journal, queue)
+            assert queue.pending == 0 and len(journal.pending_results()) == 1
+            assert api(target)["status"] == "CLAIMED"
+            assert len(api("/api/v1/nodes/{node}/telemetry/history")["events"]) == 6
+        cycle(client, board, journal, queue)
+        assert journal.pending_results() == [] and api(target)["status"] == "SUCCEEDED"
+        board.set_fan.assert_called_once_with(True)
 
 
 def test_crash_after_board_write_blocks_later_commands_without_rewriting(station, monkeypatch):

@@ -165,6 +165,20 @@ export function selectCommandPoint(api, target, authFailure, reading) {
   void refresh();
 }
 
+// Command history works even if the live connection is down. Use the first
+// reading only to suggest a type, leaving an in-progress edit untouched.
+export function updateCommandReading(target, reading) {
+  if (!current || current.target !== target || current.hasReading) return;
+  current.hasReading = true;
+  current.name = reading.name;
+  if (!current.edited && typeof reading.value === "boolean") {
+    el("command-type").value = "boolean";
+    inputs();
+  }
+}
+
+el("command-form").addEventListener("input", () => { if (current) current.edited = true; });
+
 function valueFromForm() {
   const kind = el("command-type").value;
   const raw = el("command-value").value;

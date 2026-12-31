@@ -79,12 +79,16 @@ def require_node_exists(db, node_id):
         raise HTTPException(404, 'Node not found')
 
 
-def query_readings(settings, principal, node_id, limit, collector_id=None, tag_id=None):
+def query_readings(settings, principal, node_id, limit, collector_id=None, tag_id=None, *, by_observation=False):
     clause, args = reading_filter(principal, node_id, collector_id, tag_id)
+    if by_observation and collector_id is None:
+        raise HTTPException(422, 'Observation ordering requires a device and point')
     with connect(settings.database_path) as db:
         db.execute('BEGIN')
         require_node_exists(db, node_id)
         with snapshot(db, settings) as history:
+            if by_observation:
+                return history.observations(f'node_id=? AND {clause}', [str(node_id), *args], limit)
             return history.page(f'node_id=? AND {clause}', [str(node_id), *args], limit, newest=True)
 
 

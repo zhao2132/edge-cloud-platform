@@ -18,6 +18,13 @@ from pydantic import (
     field_validator,
 )
 
+def as_utc(value: datetime) -> datetime:
+    try:
+        return value.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        raise ValueError("Timestamp must be representable in UTC.") from None
+
+
 def valid_text(value: str) -> str:
     try:
         value.encode('utf-8')
@@ -83,7 +90,7 @@ class TelemetryCreate(BaseModel):
     @field_validator("observed_at")
     @classmethod
     def normalize_time(cls, value: datetime) -> datetime:
-        return value.astimezone(timezone.utc)
+        return as_utc(value)
 
 
 class TelemetryView(TelemetryCreate):

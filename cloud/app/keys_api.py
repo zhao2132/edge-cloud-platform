@@ -1,6 +1,5 @@
 """API key lifecycle / 管理员创建、查看、撤销接入密钥；权限通过轮换变更。"""
 
-from datetime import timezone
 import json
 import secrets
 from typing import Literal
@@ -12,7 +11,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 from app.access import Grant, require_admin, token_digest, utc_now
 from app.commands_api import cancel_pending_for_invalid_keys
 from app.database import connect
-from app.models import Name
+from app.models import Name, as_utc
 
 
 class KeyCreate(BaseModel):
@@ -26,7 +25,7 @@ class KeyCreate(BaseModel):
     @classmethod
     def future_expiry(cls, value):
         if value is not None:
-            value = value.astimezone(timezone.utc)
+            value = as_utc(value)
             if value <= utc_now():
                 raise ValueError("Expiry must be in the future.")
         return value
