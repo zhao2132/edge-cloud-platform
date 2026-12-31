@@ -39,6 +39,10 @@ class Paths:
     def pump_state(self):
         return self.state / "pump-state" / "device.sqlite3"
 
+    @property
+    def bike_state(self):
+        return self.state / "bike-state" / "device.sqlite3"
+
     def node(self, kind):
         if kind not in {"pump", "bike"}:
             raise ValueError("Unknown simulated edge type.")

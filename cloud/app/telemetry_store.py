@@ -9,9 +9,14 @@ from app.alarm_store import evaluate_reading
 from app.resource_scope import normalize_filter, point_filter, require_access
 
 
-def prepare_reading(node_id, body):
+class SampleConflict(Exception):
+    """A node reused a sample ID for different normalized telemetry."""
+
+
+def prepare_reading(node_id, body, *, sample_id=None):
     """Serialize validated input before it enters the write queue."""
     return {
+        "sample_id": str(sample_id) if sample_id is not None else None,
         "node_id": str(node_id), "collector_id": body.collector_id,
         "tag_id": body.tag_id, "name": body.name,
         "value_json": json.dumps(body.value, ensure_ascii=False, allow_nan=False),
@@ -22,9 +27,17 @@ def prepare_reading(node_id, body):
 
 def insert_reading(db, prepared):
     """Insert one reading and its alarm changes inside the caller's transaction."""
+    if prepared["sample_id"] is not None:
+        previous = db.execute("""SELECT * FROM telemetry
+            WHERE node_id=:node_id AND sample_id=:sample_id""", prepared).fetchone()
+        if previous is not None:
+            # Compare canonical JSON so that e.g. true, 1 and 1.0 stay distinct.
+            if any(previous[key] != value for key, value in prepared.items() if key != "received_at"):
+                raise SampleConflict()
+            return dict(previous)
     cursor = db.execute('''INSERT INTO telemetry
-        (node_id,collector_id,tag_id,name,value_json,quality,observed_at,received_at,unit)
-        VALUES (:node_id,:collector_id,:tag_id,:name,:value_json,:quality,:observed_at,:received_at,:unit)''',
+        (node_id,collector_id,tag_id,name,value_json,quality,observed_at,received_at,unit,sample_id)
+        VALUES (:node_id,:collector_id,:tag_id,:name,:value_json,:quality,:observed_at,:received_at,:unit,:sample_id)''',
         prepared)
     advance_last_seen(db, prepared["node_id"], prepared["received_at"])
     row = dict(db.execute('SELECT * FROM telemetry WHERE record_id=?', (cursor.lastrowid,)).fetchone())

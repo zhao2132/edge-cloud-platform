@@ -91,6 +91,8 @@ def test_provision_is_idempotent_and_respects_manual_changes(live):
         assert env["OTHER"] == "kept"
         if kind == "pump":
             assert str(paths.pump_state) in spec
+        else:
+            assert str(paths.bike_state) in spec
     if os.name == "posix":
         assert all(path.stat().st_mode & 0o777 == 0o600
                    for path in (paths.access, paths.node("pump"), paths.node("bike")))

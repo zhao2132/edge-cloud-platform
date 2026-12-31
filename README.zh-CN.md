@@ -35,6 +35,7 @@ flowchart LR
 ## 已实现功能
 
 - **设备接入（Device Integration）：** 节点身份注册、经过鉴权的遥测数据上报、基于心跳的在线状态判断、版本化接入协议，以及独立的工业泵站网关和共享单车网关。
+- **断网续传（Store and Forward）** 泵站、单车和可选的 BlueBird 适配器先把读数写入本地队列，恢复连接后按顺序补传。[上报协议](docs/protocol-v1.md)使用节点身份和采样编号识别重发。回执丢失时，云端返回原记录的回执。
 - **设备控制（Device Control）：** 限定授权范围的写入指令、唯一指令编号、边缘端持久化执行回执、读回验证，以及由管理员审核执行结果未知的指令。
 - **消费系统接入（Consumer Access）：** WebSocket 实时订阅、支持观测时间过滤和稳定游标的历史数据分页、Python 与 TypeScript SDK，以及可撤销、限定节点和测点范围的 API 密钥。
 - **网页管理（Web Management）：** 中英文切换、实时遥测趋势、可配置阈值告警、角色账户、API 密钥管理及指令审核。
@@ -100,7 +101,7 @@ docker compose down
 docker compose up -d
 ```
 
-普通停止、重启流程会保留同一 Compose 项目的命名数据卷，包括云端记录、节点身份、模拟泵站状态和回执、初始访问凭据，以及已完成的维护分析报告。仅在明确需要删除这些数据卷时使用 `docker compose down -v`。两个浏览器访问端口默认仅绑定至主机回环地址。端口配置、凭据管理和部署范围详见[容器化部署说明](docs/deployment.md)。
+普通停止、重启流程会保留同一 Compose 项目的命名数据卷，包括云端记录、节点身份、两个节点的遥测待发队列、模拟泵站状态和回执、初始访问凭据，以及已完成的维护分析报告。仅在明确需要删除这些数据卷时使用 `docker compose down -v`。两个浏览器访问端口默认仅绑定至主机回环地址。端口配置、凭据管理和部署范围详见[容器化部署说明](docs/deployment.md)。
 
 ## 不使用 Docker 的本地运行方式
 
@@ -233,6 +234,7 @@ cloud/.venv/bin/python demo/benchmark.py \
 | --- | --- |
 | `cloud/app` | REST API、WebSocket 数据推送、鉴权、批量事务持久化、告警和指令 |
 | `cloud/bridge` | 可选的 BlueBird 协议适配器 |
+| `cloud/edge_outbox.py` | 边缘端的 SQLite 待发队列、顺序补传和回执核验 |
 | `apps/monitor` | 双语监控和管理页面 |
 | `apps/maintenance` | 双语设备健康及维护分析看板 |
 | `sdk` | Python 与 TypeScript 消费端 SDK 及互操作性测试 |

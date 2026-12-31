@@ -11,7 +11,7 @@ from threading import Lock, Thread
 from time import monotonic
 
 from app.database import open_connection
-from app.telemetry_store import insert_reading, prepare_reading
+from app.telemetry_store import SampleConflict, insert_reading, prepare_reading
 
 
 logger = logging.getLogger(__name__)
@@ -30,6 +30,8 @@ class _Pending:
 
 def _safe_error(error):
     # Do not include SQL errors or telemetry values in the client response.
+    if isinstance(error, SampleConflict):
+        return SampleConflict()
     if isinstance(error, sqlite3.OperationalError):
         return TelemetryUnavailable("Telemetry storage is temporarily unavailable.")
     return RuntimeError("Telemetry write failed.")
@@ -85,10 +87,10 @@ class TelemetryWriter:
     def __exit__(self, exc_type, exc, traceback):
         self.close()
 
-    def store(self, node_id, body):
-        """Submit one sample exactly once and await its durable outcome."""
+    def store(self, node_id, body, *, sample_id=None):
+        """Await a durable first write or the original receipt for a keyed retry."""
         try:
-            reading = prepare_reading(node_id, body)
+            reading = prepare_reading(node_id, body, sample_id=sample_id)
         except Exception:
             raise RuntimeError("Unable to prepare telemetry.") from None
         pending = _Pending(reading, Future())

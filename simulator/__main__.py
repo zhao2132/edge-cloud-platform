@@ -6,6 +6,7 @@ import sqlite3
 import sys
 import time
 
+from cloud.edge_outbox import DeliveryError
 from .node import Device, NodeClient, ProtocolError
 
 
@@ -27,10 +28,13 @@ def main():
         while True:
             try:
                 device.cycle(cloud)
-            except ProtocolError as error:
-                print(error, file=sys.stderr, flush=True)
+            except (ProtocolError, DeliveryError) as error:
+                print(f"{error} Pending telemetry: {device.outbox.pending}", file=sys.stderr, flush=True)
                 if args.once:
                     return 1
+            else:
+                if device.outbox.pending:
+                    print(f"Pending telemetry: {device.outbox.pending}", flush=True)
             if args.once:
                 return 0
             time.sleep(args.interval)

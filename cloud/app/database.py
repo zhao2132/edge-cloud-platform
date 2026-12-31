@@ -143,5 +143,9 @@ def initialize(path: Path) -> None:
         columns = {row["name"] for row in connection.execute("PRAGMA table_info(telemetry)")}
         if "unit" not in columns:
             connection.execute("ALTER TABLE telemetry ADD COLUMN unit TEXT")
+        if "sample_id" not in columns:
+            connection.execute("ALTER TABLE telemetry ADD COLUMN sample_id TEXT")
+        connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS telemetry_node_sample "
+                           "ON telemetry(node_id, sample_id) WHERE sample_id IS NOT NULL")
         connection.execute("CREATE INDEX IF NOT EXISTS telemetry_target_recent "
                            "ON telemetry(node_id, collector_id, tag_id, record_id)")

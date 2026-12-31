@@ -19,6 +19,7 @@ RUN python -m pip install --no-cache-dir --disable-pip-version-check -r /app/clo
 # Copy independent application sources explicitly. Do not copy the whole repository.
 COPY cloud/app/*.py /app/cloud/app/
 COPY cloud/account_admin.py /app/cloud/account_admin.py
+COPY cloud/edge_outbox.py /app/cloud/edge_outbox.py
 COPY apps/monitor/ /app/apps/monitor/
 COPY apps/maintenance/ /app/apps/maintenance/
 COPY sdk/python/src/edge_node_cloud/ /app/sdk/python/src/edge_node_cloud/
@@ -36,9 +37,9 @@ RUN groupadd --gid 10001 edge && \
     install -d -o edge -g edge -m 0700 \
       /state/cloud /state/cloud-secret /state/pump-credentials \
       /state/bike-credentials /state/demo-access /state/pump-state \
-      /state/maintenance && \
+      /state/bike-state /state/maintenance && \
     for directory in /state/cloud /state/cloud-secret /state/pump-credentials \
-      /state/bike-credentials /state/demo-access /state/pump-state /state/maintenance; do \
+      /state/bike-credentials /state/demo-access /state/pump-state /state/bike-state /state/maintenance; do \
       install -o edge -g edge -m 0600 /dev/null "$directory/.keep"; \
     done
 USER 10001:10001

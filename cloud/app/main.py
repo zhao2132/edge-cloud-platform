@@ -83,6 +83,7 @@ def node_view(row, settings: Settings) -> NodeView:
 
 def telemetry_view(row) -> TelemetryView:
     data = dict(row)
+    data.pop("sample_id", None)
     data["value"] = json.loads(data.pop("value_json"))
     return TelemetryView(**data)
 

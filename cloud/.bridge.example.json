@@ -10,5 +10,6 @@
   "timeout_seconds": 5,
   "enable_commands": false,
   "write_targets": [],
-  "journal_path": "data/command-journal.sqlite3"
+  "journal_path": "data/command-journal.sqlite3",
+  "outbox_path": "data/telemetry-outbox.sqlite3"
 }

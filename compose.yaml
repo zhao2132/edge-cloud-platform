@@ -77,6 +77,7 @@ services:
         restart: true
     volumes:
       - bike-credentials:/state/bike-credentials:ro
+      - bike-state:/state/bike-state
 
   maintenance:
     <<: *runtime
@@ -108,4 +109,5 @@ volumes:
   bike-credentials:
   demo-access:
   pump-state:
+  bike-state:
   maintenance-data:

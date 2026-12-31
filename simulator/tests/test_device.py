@@ -22,7 +22,8 @@ class SimulatedCloud:
             return {}
         if route.endswith("/telemetry"):
             self.readings.append(body)
-            return {}
+            return dict(body, node_id=self.command["node_id"], type="telemetry",
+                        event_id=str(len(self.readings)), received_at=timestamp(now()))
         if route.endswith("/claim"):
             self.claims += 1
             return {"command": self.command if self.claims == 1 else None}

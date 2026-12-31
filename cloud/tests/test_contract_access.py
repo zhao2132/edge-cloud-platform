@@ -1,5 +1,6 @@
 """Public contract and resource isolation / 公共协议与节点、测点级权限。"""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -127,6 +128,93 @@ def test_legacy_upload_is_available_through_public_contract(client):
     assert event["device_id"] == "101" and event["point_id"] == "1001"
     assert event["value"] == 26.5 and event["unit"] is None
     assert event["event_id"] == str(response.json()["record_id"])
+
+
+def test_sample_retry_survives_restart_and_is_scoped_to_the_authenticated_node(settings):
+    sample_id = str(uuid4())
+    with TestClient(create_app(settings)) as client:
+        first = register(client)
+        second = register(client, "second")
+        receipt = upload(client, first, sample_id=sample_id)
+    with TestClient(create_app(settings)) as client:
+        # A different offset for the same instant maps to the original observation.
+        assert upload(client, first, sample_id=sample_id, observed_at="2026-11-13T04:00:00Z") == receipt
+        assert receipt["sample_id"] == sample_id
+        other = upload(client, second, sample_id=sample_id, value=99)
+        assert other["event_id"] != receipt["event_id"]
+        path = f"/api/v1/nodes/{first[0]}/telemetry"
+        assert client.post(path, json=sample(sample_id=sample_id), headers=second[1]).status_code == 401
+        assert client.post(path, json=sample(sample_id="not-a-uuid"), headers=first[1]).status_code == 422
+        assert client.get(path, headers=ADMIN).json() == [
+            {name: value for name, value in receipt.items() if name != "sample_id"}]
+        assert "sample_id" not in client.get(f"/api/nodes/{first[0]}/telemetry", headers=ADMIN).json()[0]
+        # Independently acquired equal samples and requests from old clients still append.
+        assert upload(client, first, sample_id=str(uuid4()))["event_id"] != receipt["event_id"]
+        assert upload(client, first)["event_id"] != upload(client, first)["event_id"]
+
+
+def test_concurrent_retries_share_one_event_and_conflicts_preserve_original(client):
+    node = register(client)
+    path = f"/api/v1/nodes/{node[0]}/telemetry"
+    payload = sample(sample_id=str(uuid4()), value=1)
+
+    def post(_):
+        return client.post(path, headers=node[1], json=payload).raise_for_status().json()
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        receipts = list(pool.map(post, range(16)))
+    assert receipts == [receipts[0]] * 16
+    for changes in ({"value": True}, {"value": 1.0}, {"value": "1"}, {"quality": "LOST"},
+                    {"name": "changed"}, {"point_id": "99"}, {"device_id": "8"}, {"unit": None},
+                    {"observed_at": "2026-11-13T12:00:01+08:00"}):
+        rejected = client.post(path, headers=node[1], json={**payload, **changes})
+        assert rejected.status_code == 409
+    assert post(None) == receipts[0]
+    assert len(client.get(path + "/history", headers=ADMIN).json()["events"]) == 1
+
+
+def test_rolled_back_insert_does_not_reserve_sample_id(client, settings, monkeypatch):
+    from app import telemetry_store
+
+    node = register(client)
+    path = f"/api/v1/nodes/{node[0]}/telemetry"
+    sample_id = str(uuid4())
+
+    def fail_after_insert(db, row):
+        raise sqlite3.OperationalError("simulated storage failure")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(telemetry_store, "evaluate_reading", fail_after_insert)
+        response = client.post(path, headers=node[1], json=sample(sample_id=sample_id))
+        assert response.status_code == 503
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM telemetry").fetchone()[0] == 0
+    assert upload(client, node, sample_id=sample_id) == upload(client, node, sample_id=sample_id)
+
+
+def test_lost_ack_does_not_republish_live_event_or_reopen_alarm(client, settings):
+    node = register(client)
+    route = f"/api/v1/nodes/{node[0]}"
+    client.put(route + "/alarm-rules/101/1001", headers=ADMIN,
+               json={"high": 30, "recovery": 28, "unit": "degC"}).raise_for_status()
+    reader = key(client, node[0])["Authorization"].removeprefix("Bearer ")
+    high = dict(sample_id=str(uuid4()), value=31)
+    with client.websocket_connect("/api/v1/stream") as stream:
+        stream.send_json({"type": "authenticate", "api_key": reader})
+        stream.send_json({"type": "subscribe", "targets": [
+            {"node_id": node[0], "device_id": "101", "point_id": "1001"}]})
+        assert stream.receive_json()["type"] == "subscribed"
+        opened = upload(client, node, **high)
+        assert upload(client, node, **high) == opened
+        resolved = upload(client, node, sample_id=str(uuid4()), value=25, observed_at="2026-11-13T04:01:00Z")
+        assert upload(client, node, **high) == opened
+        live = [stream.receive_json(), stream.receive_json()]
+        assert [event["event_id"] for event in live] == [opened["event_id"], resolved["event_id"]]
+        assert all("sample_id" not in event for event in live)
+    with connect(settings.database_path) as db:
+        pairs = db.execute("SELECT incident_id,resolved_record_id FROM alarm_incidents").fetchall()
+        assert [tuple(row) for row in pairs] == [(int(opened["event_id"]), int(resolved["event_id"]))]
+        assert db.execute("SELECT COUNT(*) FROM telemetry").fetchone()[0] == 2
 
 
 @pytest.mark.parametrize("changes", [

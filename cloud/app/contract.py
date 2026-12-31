@@ -5,12 +5,12 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Query, Request, Response
-from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints, UUID4, field_validator
 
 from app.access import Principal, require_principal
 from app.command_models import CommandCreate, CommandResult
 from app.models import DeviceId, Name, Quality, ScalarValue, TelemetryCreate, Unit
-from app.telemetry_store import query_history, query_readings
+from app.telemetry_store import SampleConflict, query_history, query_readings
 
 
 class TelemetryV1(BaseModel):
@@ -40,8 +40,12 @@ class TelemetryV1(BaseModel):
         return value.astimezone(timezone.utc)
 
     def legacy(self):
-        body = self.model_dump(exclude={'spec_version', 'device_id', 'point_id'})
+        body = self.model_dump(exclude={'spec_version', 'device_id', 'point_id', 'sample_id'})
         return TelemetryCreate(collector_id=self.device_id, tag_id=self.point_id, **body)
+
+
+class TelemetryUpload(TelemetryV1):
+    sample_id: UUID4 | None = None
 
 
 class TelemetryEvent(TelemetryV1):
@@ -49,6 +53,10 @@ class TelemetryEvent(TelemetryV1):
     event_id: str
     node_id: UUID
     received_at: AwareDatetime
+
+
+class TelemetryAck(TelemetryEvent):
+    sample_id: UUID4 | None = None
 
 
 class HistoryPage(BaseModel):
@@ -87,6 +95,7 @@ def install_contract_routes(application, require_node):
             'units': 'Optional source unit label; no automatic conversion.',
             'quality': {'NORMAL': 'valid sample', 'ERROR': 'source reports error', 'LOST': 'source reports lost data'},
             'event_id': 'Server record ID as string; unique within this cloud database, not an edge deduplication key.',
+            'sample_id': 'Optional UUIDv4 per node and observation. Retry the same payload and ID for the original 201 acknowledgement. Different content returns 409. Omit for append-only writes.',
             'delivery': 'Live stream of committed records only; reconnect does not replay missed records.',
             'ingestion': 'POST /api/v1/nodes/{node_id}/telemetry',
             'history': 'GET /api/v1/nodes/{node_id}/telemetry (latest 1..100 authorized records)',
@@ -107,15 +116,25 @@ def install_contract_routes(application, require_node):
                        'subscription': {'type': 'subscribe', 'targets': [
                            {'node_id': '<uuid>', 'device_id': '101', 'point_id': '1001'}]},
                        'mode': 'live', 'transport': 'WSS outside a trusted local development environment'},
-            'schemas': {'telemetry': TelemetryV1.model_json_schema(), 'event': TelemetryEvent.model_json_schema(),
+            'schemas': {'telemetry': TelemetryUpload.model_json_schema(), 'event': TelemetryEvent.model_json_schema(),
+                        'acknowledgement': TelemetryAck.model_json_schema(),
                         'command': CommandCreate.model_json_schema(), 'result': CommandResult.model_json_schema(),
                         'history_page': HistoryPage.model_json_schema()},
         }
 
     @application.post('/api/v1/nodes/{node_id}/telemetry', status_code=201,
-                      response_model=TelemetryEvent, tags=['Protocol / 接入规范'])
-    def upload(body: TelemetryV1, request: Request, identity: Annotated[str, Depends(require_node)]):
-        return event_from_row(request.app.state.telemetry_writer.store(identity, body.legacy()))
+                      response_model=TelemetryAck, response_model_exclude_unset=True,
+                      responses={409: {'description': 'Sample ID reused with different content'}},
+                      tags=['Protocol / 接入规范'])
+    def upload(body: TelemetryUpload, request: Request, identity: Annotated[str, Depends(require_node)]):
+        try:
+            row = request.app.state.telemetry_writer.store(identity, body.legacy(), sample_id=body.sample_id)
+        except SampleConflict:
+            raise HTTPException(409, 'Sample ID reused with different content') from None
+        event = event_from_row(row)
+        if body.sample_id is not None:
+            event['sample_id'] = row['sample_id']
+        return event
 
     @application.get('/api/v1/nodes/{node_id}/telemetry', response_model=list[TelemetryEvent],
                      tags=['Consumers / 数据消费'])

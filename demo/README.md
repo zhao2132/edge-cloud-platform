@@ -86,6 +86,6 @@ Run the command above from the repository root. Each scenario uses an isolated l
 
 新旧遥测 API 共用应用级有界写入队列。每个云服务进程由一个专用线程持有 SQLite 写入连接，按 FIFO 顺序合并最多 32 条遥测记录到同一事务；等待合并的最长额外时间为 2 ms，队列最多容纳 256 条待处理记录。每条写入具有独立保存点（Savepoint），其遥测记录、告警变化及在线时间在同一事务中处理。只有提交成功后才返回 HTTP 201，写入失败不会由云平台自动重试。队列饱和或临时存储故障时返回 HTTP 503。
 
-Both telemetry routes share a bounded in-process FIFO writer. A dedicated thread owns a SQLite connection, collects up to 32 requests with a maximum 2 ms coalescing wait, and commits a group in one transaction. Per-request savepoints preserve the atomicity of each sample, associated alarm changes and heartbeat update. Responses are released only after a successful commit. The queue is bounded to 256 pending requests; saturation or temporary storage unavailability returns HTTP 503. There are no automatic upload retries.
+Both telemetry routes share a bounded in-process FIFO writer. A dedicated thread owns a SQLite connection, collects up to 32 requests with a maximum 2 ms coalescing wait, and commits a group in one transaction. Per-request savepoints preserve the atomicity of each sample, associated alarm changes and heartbeat update. Responses are released only after a successful commit. The queue is bounded to 256 pending requests. Saturation or temporary storage unavailability returns HTTP 503. Only the edge simulators and bridge use the [durable upload queue](../docs/deployment.md). Benchmark clients make a single attempt.
 
 重复运行相同的基准测试，对比并发吞吐量、尾部延迟（p95、p99）和完整性结果。保留数据库正常的事务提交和外键约束设置。不同云进程仍共享 SQLite 的写入锁，多进程或多主机部署需要独立验证。

@@ -43,6 +43,16 @@ docker compose up -d
 
 Cloud storage, node credentials, simulated pump state, access credentials and maintenance assessment databases live in named volumes. Normal `down` followed by `up -d` keeps them. The provisioning job verifies existing node identities instead of registering duplicate nodes. Keep the same Compose project name and configuration when reopening an existing deployment.
 
+### 边缘待发队列 · Edge telemetry queues
+
+泵站和单车分别使用 `pump-state` 和 `bike-state` 数据卷。每个状态文件只能供同一云端、节点和数据源使用。BlueBird 适配器默认把队列保存到 `cloud/data/telemetry-<node_id>.sqlite3`，配置项 `outbox_path` 支持相对配置文件的路径。先升级云端，再升级边缘程序。直接运行 `demo/run.py` 生成的临时目录随演示结束清理。
+
+运行中的节点会在心跳失败时继续采样。每个队列最多保留 100,000 条，恢复后每轮按入队顺序最多发送 32 条。回执校验失败会保留未确认的数据并暂停本轮发送。若持续出现 HTTP 401、409 或 422，请检查节点凭据、采样编号冲突或云端版本。队列满且无法腾出空间时拒绝新批次并报错。可以用 `docker compose logs --tail 50 pump bike` 查看故障时的待传数量。已停止的程序、读取失败的设备和本地提交失败期间的读数无法补建。
+
+The `pump-state` and `bike-state` volumes retain separate SQLite queues, each bound to its cloud, node and source. The BlueBird bridge uses `cloud/data/telemetry-<node_id>.sqlite3` by default. An optional `outbox_path` resolves relative to its config file. Upgrade the cloud first. The temporary launcher `demo/run.py` discards its isolated state on exit.
+
+Each running gateway samples even when heartbeats fail. The queue holds up to 100,000 readings. A cycle sends up to 32 in order and stops at the first failed or mismatched receipt. Repeated 401, 409 or 422 responses require checking credentials, sample ID conflicts or server compatibility. If a full queue cannot drain, the gateway reports and rejects the new batch while retaining the backlog. Check `docker compose logs --tail 50 pump bike` for pending counts. Recovery covers locally committed samples. It cannot reconstruct observations missed during downtime, failed device reads or local storage failures.
+
 ## 自动化部署验收 · Automated deployment verification
 
 已安装 Node.js 22.12 或以上版本的开发环境，可从仓库根目录运行以下端到端冒烟测试（End-to-End Smoke Test）。测试使用真实的 Docker Engine 和 Compose。
@@ -53,7 +63,9 @@ node demo/verify_deployment.cjs
 
 程序生成独立 Compose 项目名称、临时主机端口、测试身份及数据卷。它会构建镜像，启动五个服务，检查非 root 运行、浏览器资源、两个边缘节点的遥测及 WebSocket 订阅、管理员登录和权限、指令读回、阈值告警、独立维护评估，然后保留数据卷重建容器并核对持久化结果。最后仅清理本次生成的测试容器、网络、镜像及数据卷。不会读取现有部署的凭据或删除现有项目的数据卷。
 
-Run the command above with Node.js 22.12+ and a local Linux-container Docker engine. The test uses a disposable Compose project and temporary ports. It builds the image, exercises the real HTTP and WebSocket interfaces, checks authorization, device readback and alarm recovery, and then recreates the containers while preserving their volumes. It verifies persisted node IDs, keys, telemetry, receipts, alarms, simulator state and maintenance report before cleaning only the isolated test resources. A failed check returns a nonzero exit code. Generated credentials are kept out of test output.
+断网检查会暂停临时云容器，等两个模拟节点各自积压至少四条读数后停止节点。重建容器后，检查这些读数的原始时间、内容、历史记录条数和本地队列确认情况。
+
+Run the command above with Node.js 22.12+ and a local Linux-container Docker engine. It builds a disposable deployment and checks HTTP, WebSocket, authorization, readback and alarm recovery. It pauses only the test cloud until each gateway has at least four pending readings, stops both gateways and recreates the containers with the same volumes. It checks the original timestamps and values against history and verifies the saved samples have left both queues. It also checks identities, keys, receipts, alarms, simulator state and the maintenance report before cleaning only the isolated test resources. A failed check returns a nonzero exit code. Generated credentials are kept out of test output.
 
 GitHub Actions 中的 `Docker deployment` 工作流复用同一个测试脚本，在 push、pull request 或手动触发时运行。本测试面向本地模拟部署的回归检查。
 

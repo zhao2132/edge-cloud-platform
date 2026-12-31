@@ -70,6 +70,7 @@ class BridgeConfig(BaseModel):
     enable_commands: StrictBool = False
     write_targets: list[WriteTarget] = Field(default_factory=list, max_length=10)
     journal_path: Path = ROOT / "data" / "command-journal.sqlite3"
+    outbox_path: Path | None = None
 
     @field_validator("bluebird_url", "cloud_url")
     @classmethod
@@ -118,6 +119,8 @@ class BridgeConfig(BaseModel):
                 config.bluebird_credentials_file = (path.parent / config.bluebird_credentials_file).resolve()
             if not config.journal_path.is_absolute():
                 config.journal_path = (path.parent / config.journal_path).resolve()
+            if config.outbox_path is not None and not config.outbox_path.is_absolute():
+                config.outbox_path = (path.parent / config.outbox_path).resolve()
             return config
         except (OSError, ValueError) as error:
             raise BridgeError("Cannot load bridge config / 请检查本机桥接配置和字段。") from error

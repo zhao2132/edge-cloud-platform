@@ -11,6 +11,8 @@ import sqlite3
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from cloud.edge_outbox import TelemetryOutbox
+
 
 class ProtocolError(RuntimeError):
     """A safe diagnostic that can be logged without disclosing credentials."""
@@ -80,6 +82,10 @@ class NodeClient:
         return result
 
 
+def publish(cloud, outbox, readings):
+    return outbox.forward(readings, lambda route, body: cloud.post(route, body, expected=201))
+
+
 class Device:
     """The temperature register and command receipts share one SQLite transaction."""
 
@@ -99,6 +105,7 @@ class Device:
                 self.db.execute("INSERT OR IGNORE INTO device VALUES (1,?,?,26.5)", (origin, node_id))
                 if self.db.execute("SELECT origin,node FROM device").fetchone() != (origin, node_id):
                     raise ValueError("State file already belongs to another cloud or node")
+            self.outbox = TelemetryOutbox(self.db, origin, node_id, "pump")
         except BaseException:
             self.db.close()
             raise
@@ -160,19 +167,22 @@ class Device:
             with self.db:
                 self.db.execute("UPDATE receipts SET acknowledged=1 WHERE command_id=?", (command_id,))
 
-    def upload(self, cloud):
+    def readings(self):
         instant = now()
         vibration = round(2.4 + .45 * math.sin(instant.timestamp() / 7), 3)
         points = (("1001", "Temperature", self.temperature(), "°C"), ("1002", "Vibration", vibration, "mm/s"))
-        for point_id, name, value, unit in points:
-            cloud.post(f"/api/v1/nodes/{self.node_id}/telemetry", {
-                "spec_version": "1.0", "device_id": "101", "point_id": point_id, "name": name,
-                "value": value, "unit": unit, "quality": "NORMAL", "observed_at": timestamp(instant),
-            }, expected=201)
+        return [{
+            "spec_version": "1.0", "device_id": "101", "point_id": point_id, "name": name,
+            "value": value, "unit": unit, "quality": "NORMAL", "observed_at": timestamp(instant),
+        } for point_id, name, value, unit in points]
 
     def cycle(self, cloud):
         base = f"/api/nodes/{self.node_id}"
-        cloud.post(base + "/heartbeat", {})
+        try:
+            cloud.post(base + "/heartbeat", {})
+        except ProtocolError:
+            self.outbox.enqueue(self.readings())
+            raise
         try:
             self.flush(cloud)
             claim = cloud.post(base + "/commands/claim", {})
@@ -182,4 +192,4 @@ class Device:
                 self.execute(claim["command"])
                 self.flush(cloud)
         finally:
-            self.upload(cloud)
+            publish(cloud, self.outbox, self.readings())

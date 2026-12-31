@@ -1,22 +1,25 @@
 """Read-only simulated bicycle gateway using the project's v1 edge protocol."""
 
 import argparse
+from contextlib import closing
 import math
 import os
+from pathlib import Path
+import sqlite3
 import sys
 import time
 
-from .node import NodeClient, ProtocolError, now, timestamp
+from cloud.edge_outbox import DeliveryError, TelemetryOutbox
+from .node import NodeClient, ProtocolError, now, publish, timestamp
 
 
-def publish(cloud, cycle):
-    cloud.post(f"/api/nodes/{cloud.node_id}/heartbeat", {})
+def readings(cycle):
     # Charge one point per sample while docked, then discharge during the ride.
     phase = cycle % 16
     docked = phase < 8
     battery = 72 + min(phase, 16 - phase)
     observed = timestamp(now())
-    route = f"/api/v1/nodes/{cloud.node_id}/telemetry"
+    samples = []
     for point_id, name, value, unit in (
         ("1001", "battery_level", battery, "%"),
         ("1002", "docked", docked, None),
@@ -27,11 +30,22 @@ def publish(cloud, cycle):
         }
         if unit is not None:
             reading["unit"] = unit
-        cloud.post(route, reading, expected=201)
+        samples.append(reading)
+    return samples
+
+
+def cycle_once(cloud, outbox, cycle):
+    try:
+        cloud.post(f"/api/nodes/{cloud.node_id}/heartbeat", {})
+    except ProtocolError:
+        outbox.enqueue(readings(cycle))
+        raise
+    publish(cloud, outbox, readings(cycle))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--state", type=Path, help="durable SQLite state for this gateway")
     parser.add_argument("--interval", type=float, default=2.0, help="seconds between samples")
     parser.add_argument("--once", action="store_true", help="send one heartbeat and both readings")
     args = parser.parse_args()
@@ -39,18 +53,29 @@ def main():
         parser.error("interval must be finite and at least 0.1 seconds")
     try:
         cloud = NodeClient(os.environ["CLOUD_URL"], os.environ["CLOUD_NODE_ID"], os.environ["CLOUD_NODE_TOKEN"])
-    except (KeyError, ValueError) as error:
+        path = args.state or Path.home() / ".edge-cloud" / f"bike-{cloud.node_id}.sqlite3"
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with closing(sqlite3.connect(path)) as db:
+            outbox = TelemetryOutbox(db, cloud.origin, cloud.node_id, "bike")
+            return run(cloud, outbox, args)
+    except (KeyError, ValueError, sqlite3.Error, OSError) as error:
         parser.error(str(error))
+
+
+def run(cloud, outbox, args):
     print(f"Simulated bicycle gateway {cloud.node_id}: publishing battery_level and docked", flush=True)
     cycle = 0
     try:
         while True:
             try:
-                publish(cloud, cycle)
-            except ProtocolError as error:
-                print(error, file=sys.stderr, flush=True)
+                cycle_once(cloud, outbox, cycle)
+            except (ProtocolError, DeliveryError) as error:
+                print(f"{error} Pending telemetry: {outbox.pending}", file=sys.stderr, flush=True)
                 if args.once:
                     return 1
+            else:
+                if outbox.pending:
+                    print(f"Pending telemetry: {outbox.pending}", flush=True)
             if args.once:
                 return 0
             cycle += 1

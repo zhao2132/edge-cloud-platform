@@ -170,6 +170,56 @@ async function verifyTelemetry(base, viewer, nodes) {
   "Pump and bicycle telemetry did not preserve distinct units and value types.");
 }
 
+function queuedSamples(kind) {
+  const code = [
+    "import json, sqlite3, sys",
+    "from deployment.common import Paths",
+    "path = getattr(Paths(), sys.argv[1] + '_state')",
+    "db = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)",
+    "rows = db.execute('SELECT payload FROM telemetry_outbox ORDER BY sequence LIMIT 32')",
+    "print(json.dumps([json.loads(row[0]) for row in rows]))",
+  ].join("\n");
+  return JSON.parse(compose(["exec", "-T", kind, "python", "-c", code, kind]));
+}
+
+async function interruptCloud() {
+  const container = compose(["ps", "-q", "cloud"]).trim();
+  verify(/^[a-f0-9]{12,64}$/.test(container), "Expected a single isolated cloud container.");
+  docker(["pause", container]);
+  try {
+    const backlog = {};
+    for (const kind of ["pump", "bike"]) {
+      // Wait for more than one pair so a request in flight at pause cannot satisfy this check.
+      backlog[kind] = await poll(() => {
+        const samples = queuedSamples(kind);
+        return samples.length >= 4 ? samples : null;
+      }, kind + " offline readings", { timeout: 45000 });
+    }
+    compose(["stop", "pump", "bike"]);
+    return backlog;
+  } finally {
+    docker(["unpause", container]);
+  }
+}
+
+async function verifyReplay(base, viewer, nodes, backlog) {
+  for (const [kind, samples] of Object.entries(backlog)) {
+    const history = "/api/v1/nodes/" + nodes[kind] + "/telemetry/history?limit=1000";
+    await poll(async () => {
+      const { events } = await request(base, history, { token: viewer });
+      return samples.every(({ sample_id, ...reading }) => {
+        const matches = events.filter(event =>
+          Object.entries(reading).every(([field, value]) => event[field] === value));
+        verify(matches.length <= 1, "Duplicate offline observation after restart.");
+        return matches.length === 1;
+      });
+    }, kind + " offline replay");
+    const remaining = queuedSamples(kind);
+    verify(samples.every(saved => !remaining.some(row => row.sample_id === saved.sample_id)),
+      "Acknowledged telemetry is still queued.");
+  }
+}
+
 // Only live events after subscription acknowledgement count; no history is replayed.
 async function liveStream(base, token, nodes) {
   return new Promise((resolve, reject) => {
@@ -326,6 +376,7 @@ async function run() {
   pass("authorized device write, physical simulator readback and threshold alarm");
 
   // Re-create the containers, keeping the original named volumes.
+  const backlog = await interruptCloud();
   compose(["down"], { visible: true, timeout: 90000 });
   compose(["up", "-d", "--no-build"], { visible: true, timeout: 180000 });
   await poll(() => request(base, "/health"), "cloud after restart", { ready: true });
@@ -337,6 +388,8 @@ async function run() {
     "Initial browser/viewer credentials changed after restart.");
   const restored = await getNodes(base, restoredAccess.viewer_api_key);
   verify(restored.pump === initial.pump && restored.bike === initial.bike, "Node identities changed after restart.");
+  await verifyReplay(base, viewer, restored, backlog);
+  pass("pump and bicycle retain offline samples across recreation and replay each observation once");
   const restoredAdmin = await signIn(base, restoredAccess);
   const restoredReceipt = await request(base, commandRoute(initial.pump) + "/" + receipt.command_id,
     { token: operator.api_key });

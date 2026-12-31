@@ -46,6 +46,7 @@ def config_values(tmp_path, **changes):
         "bluebird_credentials_file": str(tmp_path / "credentials.json"),
         "cloud_url": "http://127.0.0.1:8000", "cloud_node_id": str(uuid4()),
         "cloud_node_token": NODE_TOKEN,
+        "outbox_path": str(tmp_path / "telemetry.sqlite3"),
         "targets": [{"collector_id": MAX_ID, "tag_id": "1001"}],
     }
     result.update(changes)
@@ -71,7 +72,7 @@ class EdgeStub:
 
 def acknowledgement(config, body, **changes):
     result = {
-        **body, "node_id": str(config.cloud_node_id), "record_id": 1,
+        **body, "node_id": str(config.cloud_node_id), "event_id": "1", "type": "telemetry",
         "received_at": "2026-11-11T04:00:01Z",
     }
     result.update(changes)
@@ -180,11 +181,12 @@ def test_invalid_configuration_is_rejected(tmp_path, changes):
 
 
 def test_config_file_paths_are_relative_to_config_not_current_directory(tmp_path):
-    values = config_values(tmp_path, bluebird_credentials_file="credentials.json")
+    values = config_values(tmp_path, bluebird_credentials_file="credentials.json", outbox_path="local/queue.sqlite3")
     path = tmp_path / "bridge.json"
     path.write_text(json.dumps(values), encoding="utf-8")
     loaded = BridgeConfig.load(path)
     assert loaded.bluebird_credentials_file == tmp_path / "credentials.json"
+    assert loaded.outbox_path == tmp_path / "local/queue.sqlite3"
     assert NODE_TOKEN not in repr(loaded)
     assert NODE_TOKEN not in loaded.model_dump_json()
 
@@ -242,8 +244,8 @@ def test_one_failed_tag_does_not_hide_successful_tags_or_expose_raw_error(config
     assert result.uploaded == 1 and len(result.errors) == 1
     assert EDGE_SECRET not in result.errors[0]
     assert captured[0][0] == NODE_TOKEN
-    assert captured[0][1] == f"/api/nodes/{config.cloud_node_id}/telemetry"
-    assert captured[0][2]["tag_id"] == "1002"
+    assert captured[0][1] == f"/api/v1/nodes/{config.cloud_node_id}/telemetry"
+    assert captured[0][2]["point_id"] == "1002"
     assert "node_id" not in captured[0][2]
     assert EDGE_SECRET not in json.dumps(captured)
 
@@ -265,6 +267,26 @@ def test_cloud_http_failure_does_not_expose_response_body_or_token():
         cloud_request("http://cloud.test", NODE_TOKEN, "/api/nodes", {}, opener=fail)
     assert EDGE_SECRET not in str(raised.value)
     assert NODE_TOKEN not in str(raised.value)
+
+
+def test_bridge_resumes_saved_snapshot_when_source_is_unavailable(config):
+    attempted = []
+
+    def lose_response(url, token, route, body, **kwargs):
+        attempted.append(body)
+        raise BridgeError("Upload interrupted")
+
+    first = poll_once(config, EdgeStub({1001: envelope()}), send=lose_response)
+    assert first.uploaded == 0 and first.pending == 1 and first.errors
+    assert NODE_TOKEN.encode() not in config.outbox_path.read_bytes()
+
+    def recover(url, token, route, body, **kwargs):
+        assert body == attempted[0]
+        return acknowledgement(config, body)
+
+    result = poll_once(config, EdgeStub({1001: OSError("no source")}), send=recover)
+    assert result.uploaded == 1 and result.pending == 0 and len(result.errors) == 1
+    assert "BlueBird" in result.errors[0]
 
 
 def test_network_failure_uses_sanitized_diagnostic():
@@ -294,7 +316,7 @@ def test_adapter_and_cloud_store_real_contract_with_node_scoped_credentials(tmp_
             assert response.status_code == 201, response.text
             return response.json()
 
-        # Current-value polling records each observation; this is not exactly-once delivery.
+        # Separate polls have distinct IDs even if the source snapshot hasn't changed.
         for _ in range(2):
             result = poll_once(config, EdgeStub({1001: envelope()}), send=send)
             assert result.uploaded == 1 and result.errors == []

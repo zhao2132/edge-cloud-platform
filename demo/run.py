@@ -122,7 +122,8 @@ def prepare_bluebird(original, directory, port, admin, env):
     values = config.model_dump(mode="json")
     values.update(cloud_url=f"http://127.0.0.1:{port}", cloud_node_id=node["node_id"],
                   cloud_node_token=node["node_token"], enable_commands=False, write_targets=[],
-                  journal_path=str(directory / "bridge-journal.sqlite3"))
+                  journal_path=str(directory / "bridge-journal.sqlite3"),
+                  outbox_path=str(directory / "bridge-outbox.sqlite3"))
     private = directory / "bridge.json"
     with os.fdopen(os.open(private, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
         json.dump(values, out)
@@ -218,7 +219,8 @@ def running_demo(directory, *, port=0, interval=1.0, admin_token=None, bluebird_
             if bike:
                 bike_env = dict(env, CLOUD_URL=demo.url, CLOUD_NODE_ID=bike_node["node_id"],
                                 CLOUD_NODE_TOKEN=bike_node["node_token"])
-                args = ["-m", "simulator.bike", "--interval", str(interval)]
+                args = ["-m", "simulator.bike", "--state", str(directory / "bike.sqlite3"),
+                        "--interval", str(interval)]
                 workers.append(processes.enter_context(edge_process(args, bike_env, REPO)))
             sim_env = dict(env, CLOUD_URL=demo.url, CLOUD_NODE_ID=node_id, CLOUD_NODE_TOKEN=node["node_token"])
             sim_args = ["-m", "simulator", "--state", str(directory / "edge.sqlite3"), "--interval", str(interval)]

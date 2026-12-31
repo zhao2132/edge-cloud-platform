@@ -38,13 +38,15 @@ Fetch `GET /api/v1/protocol` to discover the supported version and JSON schemas.
 
 `value` 支持布尔值、有限数值和文本。`quality` 取 `NORMAL`（有效）、`ERROR`（来源报错）、`LOST`（来源报告数据丢失）。`unit` 为可选的原始单位，数值按原单位保存。
 
-成功返回 HTTP 201 和事件对象。除了上报字段，还有 `type: "telemetry"`、`node_id`、服务端接收时间 `received_at` 和服务端分配的十进制字符串 `event_id`。每一次成功上报都产生新记录；若请求已落库而响应丢失，重发会产生第二条记录。`event_id` 在本云数据库内标识记录，可用于合并历史与实时结果。
+成功返回 HTTP 201 和事件对象。除了上报字段，还有 `type: "telemetry"`、`node_id`、服务端接收时间 `received_at` 和服务端分配的十进制字符串 `event_id`。后者可用于合并本云数据库的历史与实时结果。
 
-Send heartbeats to the heartbeat route and POST one sample per telemetry request. Device and point IDs are stable decimal uint64 strings, scoped to the node. Send a timezone-aware observation time, a Boolean, finite number or text value, and source quality (`NORMAL`, `ERROR` or `LOST`). The optional unit labels the original value. A 201 response adds a database-local string event ID, node ID, event type and server receipt time. Resending an upload can create another record.
+Send heartbeats to the heartbeat route and POST one sample per telemetry request. Device and point IDs are stable decimal uint64 strings, scoped to the node. Send a timezone-aware observation time, a Boolean, finite number or text value, and source quality (`NORMAL`, `ERROR` or `LOST`). The optional unit labels the original value. A 201 response adds a database-local string event ID, node ID, event type and server receipt time.
 
-HTTP 201 仅在遥测记录及相关告警事务成功提交后返回。云端可能合并多个独立请求的数据库提交；每个事件仍有独立编号。写入队列满或存储暂不可用时返回 HTTP 503。客户端需要区分失败与结果未知，尤其是连接中断或超时；协议不保证重发去重。
+### 断网续传与幂等写入 · Offline delivery and idempotent ingestion
 
-HTTP 201 is returned after the telemetry and corresponding alarm changes are committed. The server may group independent requests in a storage transaction; each event retains its own ID. Queue saturation or temporary storage unavailability may return HTTP 503. Clients should distinguish a rejected request from an unknown outcome after a timeout or disconnect. Upload retries are not deduplicated by this protocol.
+需要补传的节点给上例增加可选字段 `"sample_id": "0a2b2b28-c7c7-4156-a17c-9b7a28944ef2"`。每次独立采样生成新的 UUIDv4，将编号和原始读数一起持久化。超时、断连或 HTTP 503 后，按原编号和原始观测时间重发。同一节点在记录仍然保留时重发相同内容，会收到原 HTTP 201 回执，包含相同的 `sample_id`、`event_id` 和 `received_at`。该编号只在上报回执中回显，历史和实时事件格式保持不变。云端在遥测与告警事务提交后才确认，重发不会再次写入或触发告警。同一编号对应不同内容会返回 HTTP 409，需要排查本地队列。省略编号或使用旧版接口，每次成功请求仍会追加记录。
+
+For resumable uploads, add the optional `sample_id` field to the example above. Generate a fresh UUIDv4 for each observation and persist it with the reading before sending. Retry the same payload and ID after a timeout, disconnection or HTTP 503. Acknowledgements follow the durable telemetry and alarm commit. While the row is retained, an identical retry by the same node returns the original HTTP 201 acknowledgement, including the same `sample_id`, `event_id` and `received_at`. It produces no additional history row, live event or alarm transition. History and WebSocket events omit the upload-only `sample_id`. Reusing an ID for different normalized content returns HTTP 409 and requires investigation. Unkeyed uploads and the legacy endpoint still append on every successful request. Upgrade the cloud first. Older servers reject the extra field with HTTP 422.
 
 ## 消费端 · History and live subscription
 
@@ -62,9 +64,9 @@ HTTP 201 is returned after the telemetry and corresponding alarm changes are com
 {"type":"subscribe","targets":[{"node_id":"<node_id>","device_id":"101","point_id":"1001"}]}
 ```
 
-每条连接订阅 1–20 个不重复的明确测点。收到 `{"type":"subscribed", ...}` 后，新提交的事件按入库顺序发送，与 HTTP 上报的事件结构相同。连接内支持 `{"type":"ping"}`，服务回 `{"type":"pong"}`。更换测点需建立新订阅。密钥过期或撤销后，服务结束订阅。消费者应处理错误帧及连接关闭，包括慢消费者的 `STREAM_GAP`。重新连接会从新的订阅时刻开始；历史接口只能取近期记录，存在超过窗口的缺口。告警状态转换另有按游标续读的接口。[消费端 SDK 与告警订阅](../sdk/README.md)
+每条连接订阅 1–20 个不重复的明确测点。收到 `{"type":"subscribed", ...}` 后，新提交的事件按入库顺序发送，事件结构与分页历史一致。连接内支持 `{"type":"ping"}`，服务回 `{"type":"pong"}`。更换测点需建立新订阅。密钥过期或撤销后，服务结束订阅。消费者应处理错误帧及连接关闭，包括慢消费者的 `STREAM_GAP`。重新连接从新的订阅时刻开始，可按文末的历史游标补读缺口。告警状态转换另有按游标续读的接口。[消费端 SDK 与告警订阅](../sdk/README.md)
 
-The history endpoint returns the latest 1–100 authorized records, newest commit first. On the WebSocket send both frames in order, substituting the API key and node UUID. Wait for `subscribed` before relying on delivery. Each subscription names 1–20 distinct points and receives newly committed events in commit order. Reconnect to change targets or after a `STREAM_GAP`. Recent history can cover a short interruption; the telemetry stream has no resume cursor.
+The recent readings endpoint returns the latest 1–100 authorized records, newest commit first. On the WebSocket send both frames in order, substituting the API key and node UUID. Wait for `subscribed` before relying on delivery. Each subscription names 1–20 distinct points and receives newly committed events in commit order. Reconnect to change targets or after a `STREAM_GAP`. Use paged history to catch up after reconnection.
 
 ## 云到设备 · Command and receipt
 
@@ -104,11 +106,11 @@ Persist the caller-generated command UUID before submitting the write. Map the t
 
 ## 适配与验证 · Adapter conformance
 
-独立模拟节点直接发送 v1 遥测；BlueBird 桥接程序（bridge）将采集器和标签映射为相同的设备／测点地址，使用已有遥测入口，云端将其转换为同一种 v1 事件。消费方可以用同一订阅格式处理两个来源。接入另一类设备时，先约定稳定 ID、值类型、单位和质量含义；支持控制的设备还要实现持久回执、读回和不确定结果的处理。[模拟节点与桥接联调](../demo/README.md)
+独立模拟节点直接发送 v1 遥测。BlueBird 桥接程序（bridge）将采集器和标签映射为设备与测点地址，通过同一个 v1 接口上报。消费方可以用同一订阅格式处理两个来源。接入另一类设备时，先约定稳定 ID、值类型、单位和质量含义。支持控制的设备还要实现持久回执、读回和不确定结果的处理。[模拟节点与桥接联调](../demo/README.md)
 
 以下测试从本文读取 JSON 示例，在临时数据库上验证上报、授权历史、WebSocket 订阅和指令回执。仓库根目录运行 `PYTHONPATH=cloud cloud/.venv/bin/python -m pytest -q cloud/tests/test_protocol_examples.py`。
 
-The independent simulator posts v1 telemetry directly. The BlueBird bridge uploads collector/tag readings through the legacy route; both appear in the same v1 event shape. The test above exercises the example payloads against a temporary cloud database.
+The simulators and the optional BlueBird bridge share v1 uploads and the same edge queue. The bridge maps collector and tag identifiers to device and point IDs. The test above exercises the example payloads against a temporary cloud database.
 
 运行 `demo/run.py --management --bike` 可将工业泵站和只读单车网关同时接入一套云服务。两个节点都使用设备 `101`，各自维护自己的测点编号。泵站的 `1001` 是摄氏温度，单车的 `1001` 是电量百分比，单车的 `1002` 是是否停放的布尔值。同一个消费程序按完整地址订阅；云端同时校验节点身份与消费端授权范围。
 
@@ -120,4 +122,4 @@ The optional bicycle gateway maps battery percentage and docked status to two te
 
 成功返回 `{"events":[...],"through":"...","next_cursor":"...","has_more":true}`。事件按入库编号递增，存在编号间隔。最后一页 `has_more=false`，`next_cursor=through`，即使时间筛选没有匹配事件也是如此。消费程序应保留当前数据和分页游标，完成一轮后从保存的游标开始新一轮、重新获取上界。游标须对应同一云数据库、同一查询及授权范围；更换筛选条件或扩大授权时从零开始新任务。编号使用十进制字符串。
 
-Consumers can read the committed history in bounded pages, in increasing event-ID order. `after` is exclusive and `through` inclusive. Keep the first response's `through` fixed until `has_more` is false. Keep the same node and point/time filters. Persist each page and checkpoint in the same local transaction. Request a new snapshot after the saved cursor to catch up. This replays records already stored in the cloud. The edge-to-cloud upload protocol still creates a new event per accepted reading, including repeated submissions; source-side offline buffering and deduplication require additional logic.
+Consumers can read the committed history in bounded pages, in increasing event-ID order. `after` is exclusive and `through` inclusive. Keep the first response's `through` fixed until `has_more` is false. Keep the same node and point/time filters. Persist each page and checkpoint in the same local transaction. Request a new snapshot after the saved cursor to catch up. This replays records already stored in the cloud. A recovered edge may upload older observations after the snapshot. Use the commit cursor to discover these on the next pass.

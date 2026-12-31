@@ -5,6 +5,7 @@
 cloud/**
 !cloud/requirements.txt
 !cloud/account_admin.py
+!cloud/edge_outbox.py
 !cloud/app/
 cloud/app/**
 !cloud/app/*.py

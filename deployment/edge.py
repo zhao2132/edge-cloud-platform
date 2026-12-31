@@ -16,7 +16,7 @@ def launch_spec(kind, paths, supplied):
     if kind == "pump":
         args = ["-m", "simulator", "--state", str(paths.pump_state), "--interval", "2"]
     else:
-        args = ["-m", "simulator.bike", "--interval", "2"]
+        args = ["-m", "simulator.bike", "--state", str(paths.bike_state), "--interval", "2"]
     return args, env
 
 

@@ -108,8 +108,8 @@ def test_queued_older_receipt_cannot_regress_a_newer_heartbeat(path, monkeypatch
         db.execute("UPDATE nodes SET last_seen_at=? WHERE node_id=?", (newer, NODE))
     original = writer_module.prepare_reading
 
-    def prepare_older(node_id, body):
-        prepared = original(node_id, body)
+    def prepare_older(node_id, body, **kwargs):
+        prepared = original(node_id, body, **kwargs)
         prepared["received_at"] = older
         return prepared
 
@@ -279,7 +279,7 @@ def test_both_http_ingestion_routes_return_safe_503_for_unavailable_writer(tmp_p
         node_id = registration["node_id"]
         node_headers = {"Authorization": f"Bearer {registration['node_token']}"}
 
-        def reject(_node_id, _body):
+        def reject(_node_id, _body, **kwargs):
             raise TelemetryUnavailable("private internal error detail")
 
         monkeypatch.setattr(app.state.telemetry_writer, "store", reject)

@@ -35,6 +35,7 @@ flowchart LR
 ## Implemented capabilities
 
 - **Device integration:** registered node identities, authenticated telemetry ingestion, heartbeat-based availability, a versioned protocol, and independent industrial and bicycle gateways.
+- **Offline telemetry:** the pump, bicycle and optional BlueBird bridge persist readings locally, then replay unacknowledged samples in order. The [v1 upload protocol](docs/protocol-v1.md) uses per-node sample IDs to return the original receipt after a lost response.
 - **Device control:** scoped write commands, unique command IDs, durable edge receipts, readback verification, and administrator review of unknown execution outcomes.
 - **Consumer access:** live WebSocket subscriptions, history pagination with observation-time filters and stable cursors, Python and TypeScript SDKs, and revocable API keys restricted to nodes and points.
 - **Web management:** Chinese/English language switching, live telemetry trends, configurable threshold alarms, role-based accounts, API key administration, and command review.
@@ -100,7 +101,7 @@ docker compose down
 docker compose up -d
 ```
 
-The ordinary stop and restart sequence retains named volumes in the same Compose project, including cloud records, node identities, simulated pump state and receipts, initial access credentials, and the completed maintenance assessment. Reserve `docker compose down -v` for intentional deletion of those volumes. Both published browser ports bind to the host loopback interface by default. See [deployment details](docs/deployment.md) for port configuration, credential handling and deployment scope.
+The ordinary stop and restart sequence retains named volumes in the same Compose project, including cloud records, node identities, both telemetry queues, simulated pump state and receipts, initial access credentials, and the completed maintenance assessment. Reserve `docker compose down -v` for intentional deletion of those volumes. Both published browser ports bind to the host loopback interface by default. See [deployment details](docs/deployment.md) for port configuration, credential handling and deployment scope.
 
 ## Run locally without Docker
 
@@ -220,7 +221,7 @@ cloud/.venv/bin/python demo/benchmark.py \
 
 At 64 concurrent nodes, acknowledged ingestion throughput rose to **2.75× the baseline** and P95 request latency fell **88.2%**. Both runs verified all 15,750 samples via persisted-record and paginated-history checks, with no missing records, duplicates or acknowledgement mismatches. In a separate 32-node, 1,920-sample profiling experiment, the writer reduced telemetry transactions from 1,920 to 212, averaging 9.06 records per group.
 
-Both ingestion routes share an in-process FIFO queue bounded to 256 pending requests. A dedicated writer owns the SQLite connection, collects up to 32 readings with a 2 ms coalescing wait, uses per-reading savepoints and returns successful responses after the group commits. Temporary storage unavailability and queue saturation produce HTTP 503. Uploads are not automatically retried.
+Both ingestion routes share an in-process FIFO queue bounded to 256 pending requests. A dedicated writer owns the SQLite connection, collects up to 32 readings with a 2 ms coalescing wait, uses per-reading savepoints and returns successful responses after the group commits. Temporary storage unavailability and queue saturation produce HTTP 503. The benchmark measures a single upload attempt per sample. It excludes edge buffering and retries.
 
 Measurements were taken on a single WSL host with 16 logical CPUs, one Uvicorn server thread, SQLite WAL, loopback HTTP/1.1 and one outstanding request per virtual node. The results characterize this local workload and environment; performance under production networking, mixed workloads or multi-host deployments needs separate testing.
 
@@ -233,6 +234,7 @@ Measurements were taken on a single WSL host with 16 logical CPUs, one Uvicorn s
 | --- | --- |
 | `cloud/app` | REST API, WebSocket streaming, authorization, group-commit persistence, alarms and commands |
 | `cloud/bridge` | Optional BlueBird protocol adapter |
+| `cloud/edge_outbox.py` | Edge-side SQLite queue, ordered delivery and receipt validation |
 | `apps/monitor` | Bilingual monitoring and management pages |
 | `apps/maintenance` | Bilingual equipment health and maintenance analytics dashboard |
 | `sdk` | Python and TypeScript consumer SDKs and interoperability tests |
