@@ -41,7 +41,7 @@ def _phase(step, samples):
     return "high_risk", 1.0
 
 
-def _values(step, degradation, rng):
+def pump_values(step, degradation, rng):
     # Small periodic load variations accompany a gradually worsening scenario.
     load = math.sin(step * math.tau / 30)
     temperature = 45 + 16 * degradation + 0.6 * load + rng.uniform(-0.4, 0.4)
@@ -59,7 +59,7 @@ def generate(samples=720, seed=42, start=DEFAULT_START):
         phase, degradation = _phase(step, samples)
         observed = (start + timedelta(minutes=step)).isoformat().replace("+00:00", "Z")
         held = []
-        for (point, name, unit), value in zip(POINTS, _values(step, degradation, rng)):
+        for (point, name, unit), value in zip(POINTS, pump_values(step, degradation, rng)):
             # Missing samples are absent. Reported quality failures retain finite
             # placeholder values that a subsequent cleaner should disregard.
             if point == "1003" and step % 41 == 7:

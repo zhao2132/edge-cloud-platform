@@ -368,7 +368,13 @@ async function run() {
   const report = await poll(() => request(maintenance, "/api/report"), "maintenance initialization",
     { ready: true, timeout: 240000 });
   verifyReport(report);
-  verify(/<html\b/i.test(await request(maintenance, "/")), "Maintenance HTML is missing.");
+  verify((await request(maintenance, "/")).includes('href="/comparison"'), "Comparison link is missing.");
+  const comparison = await request(maintenance, "/api/comparison");
+  verify(comparison.synthetic === true && comparison.schema === "pump-comparison-v1" &&
+    comparison.scenarios.outage.metrics.gap_3.events === comparison.settings.runs &&
+    (await request(maintenance, "/comparison")).includes("/comparison.js") &&
+    (await request(maintenance, "/comparison.js")).includes("/api/comparison") &&
+    (await request(maintenance, "/comparison.css")).length > 100, "Pump comparison assets are missing.");
   pass("independent maintenance analysis and dashboard");
 
   const access = readAccess();

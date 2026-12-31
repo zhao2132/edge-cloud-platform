@@ -50,6 +50,9 @@ analytics/**
 !analytics/profiles/
 analytics/profiles/**
 !analytics/profiles/*.json
+!analytics/benchmarks/
+analytics/benchmarks/**
+!analytics/benchmarks/pump-v1.json
 !demo/
 demo/**
 !demo/run.py

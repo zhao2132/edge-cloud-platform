@@ -8,7 +8,7 @@
 
 这是一个基于 FastAPI 的工业物联网平台。工业网关、共享单车模拟器和仿真的 ESP32-C3 使用统一的设备协议接入，支持授权远程控制、断网续传、时序历史查询和可复现的设备维护分析。
 
-**Python · FastAPI · PostgreSQL / TimescaleDB · SQLite · WebSocket · TypeScript · JavaScript · Docker Compose**
+**Python · FastAPI · PostgreSQL / TimescaleDB · SQLite · WebSocket · TypeScript · JavaScript · scikit-learn · Docker Compose**
 
 ## 系统架构
 
@@ -37,6 +37,7 @@ flowchart LR
 
 ## 已实现功能
 
+- **异常检测对比（Anomaly Detection）** 使用配对的泵站模拟数据，对比固定阈值、滑动均值和孤立森林。可在[交互页面](#pump-comparison)查看告警时间线、漏检事件、误报和通信中断检测结果。
 - **时序历史存储（Time-Series History）** 使用 [TimescaleDB](docs/deployment.md#timescale) 按观测时间分区，支持从 SQLite 断点迁移和按授权范围跨库分页查询。管理员可查看连接状态与待归档读数。
 - **设备接入（Device Integration）：** 节点身份注册、经过鉴权的遥测数据上报、基于心跳的在线状态判断、版本化接入协议，以及独立的工业泵站网关和共享单车网关。
 - **断网续传（Store and Forward）** 泵站、单车和可选的 BlueBird 适配器先把读数写入本地队列，恢复连接后按顺序补传。[上报协议](docs/protocol-v1.md)使用节点身份和采样编号识别重发。回执丢失时，云端返回原记录的回执。
@@ -231,6 +232,27 @@ cloud/.venv/bin/python -m analytics.dashboard \
 在浏览器打开终端打印的地址（默认 [http://127.0.0.1:18160/](http://127.0.0.1:18160/)）。选择健康评估时间窗或预警状态变化，可查看对应测点的均值、斜率、覆盖率及判断原因，并浏览历史健康指数与测点曲线、清洗诊断和缺失采样区间。支持中英文切换。看板读取已完成评估的快照，关闭云平台及模拟器后仍可运行。按 Ctrl+C 停止服务。各阶段独立运行的指令以及评估运行的选择方式见[数据分析文档](analytics/README.md)。
 
 示例健康指数和预警规则针对合成数据设计。估算真实设备的故障概率和剩余使用寿命需要带标签的实际运行数据。
+
+<a id="pump-comparison"></a>
+## 泵站异常检测对比
+
+启动 Compose 后，从维护分析看板进入[异常检测对比](http://127.0.0.1:18160/comparison)。也可以使用 Python 3.11 或更高版本在仓库根目录单独运行下面的命令，再打开[独立对比页](http://127.0.0.1:18161/)。
+
+```bash
+python3 -m analytics.dashboard --comparison analytics/benchmarks/pump-v1.json --port 18161
+```
+
+四种工况各模拟 20 轮，每轮 6 小时，相同随机种子的工况共享健康背景。曲线展示第一轮，表格统计全部 20 轮。下面的设备指标汇总正常运行、逐渐恶化和突发异常，共 21,600 个评估分钟。告警必须在预设异常区间内新触发，才算检出事件。
+
+| 算法 | 分钟级 F1 | 误报率 | 逐渐恶化检出 | 突发异常检出 |
+| --- | ---: | ---: | ---: | ---: |
+| 固定阈值 | 83.84% | 0.25% | 20/20 | 58/60 |
+| 12 分钟滑动均值 | 83.42% | 2.68% | 20/20 | 37/60 |
+| 孤立森林 | 80.52% | 0.36% | 20/20 | 24/60 |
+
+逐渐恶化时，滑动均值覆盖的异常分钟最多，召回率为 78.57%。固定阈值检出了更多短时故障。单独评估通信中断时，连续 3 次缺报的规则检出了全部 20 次持续断线，从首次缺报算起延迟 2 分钟，未出现误报。这些结论来自合成工况，实际设备表现仍需现场验证。
+
+参见[实验设计与复现步骤](analytics/README.md#pump-comparison)及[机器可读的实验结果](analytics/benchmarks/pump-v1.json)。评估程序离线运行，不会向设备下发控制指令。
 
 ## 多节点并发写入性能测试
 

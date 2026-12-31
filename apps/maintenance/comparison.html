@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>异常检测对比</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/comparison.css">
+  <script defer src="/comparison.js"></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="wrap mast-inner">
+      <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span data-label="brand"></span></div>
+      <a href="/" id="back" data-label="back"></a>
+      <button type="button" id="language" lang="en">English</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="heading">
+      <div><h1 data-label="title"></h1><p id="context"></p></div>
+      <a id="download" href="/api/comparison" download="pump-comparison.json" data-label="download"></a>
+    </div>
+    <p id="message" role="status"></p>
+    <div id="experiment" hidden>
+      <section class="panel" aria-labelledby="traces-title">
+        <div class="scenarios" role="group" aria-label="工况" id="cases">
+          <button type="button" data-case="normal" data-label="normal"></button>
+          <button type="button" data-case="gradual" data-label="gradual"></button>
+          <button type="button" data-case="sudden" data-label="sudden"></button>
+          <button type="button" data-case="outage" data-label="outage"></button>
+        </div>
+        <div class="panel-head">
+          <div><h2 id="traces-title"></h2><p id="case-detail" class="muted"></p></div>
+          <label class="point-select"><span data-label="point"></span><select id="point">
+            <option value="0" data-label="temperature"></option>
+            <option value="1" data-label="vibration" selected></option>
+            <option value="2" data-label="flow"></option>
+          </select></label>
+        </div>
+        <div class="plot-caption">
+          <div class="current"><strong id="reading"></strong><span id="reading-unit"></span><output id="clock" for="minute"></output></div>
+          <div class="legend"><span data-label="truth"></span><span data-label="signal"></span></div>
+        </div>
+        <canvas id="trace" role="img"></canvas>
+        <div class="scrub">
+          <label for="minute" data-label="inspect"></label>
+          <input id="minute" type="range" min="0" step="1" value="0">
+        </div>
+        <p id="inspect-result" class="muted" aria-live="polite"></p>
+      </section>
+      <section class="panel results" aria-labelledby="results-title">
+        <div class="panel-head">
+          <div><h2 id="results-title"></h2><p id="scope" class="muted"></p></div>
+          <label id="aggregate-label"><input id="aggregate" type="checkbox"><span data-label="aggregate"></span></label>
+        </div>
+        <div class="table-wrap" tabindex="0">
+          <table><thead></thead><tbody></tbody></table>
+        </div>
+        <p class="muted" id="interpretation"></p>
+      </section>
+      <details class="run-info"><summary data-label="method"></summary><p id="fit"></p><p data-label="scoring"></p><p data-label="limits"></p></details>
+    </div>
+  </main>
+</body>
+</html>

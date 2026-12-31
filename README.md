@@ -8,7 +8,7 @@
 
 A FastAPI platform that connects industrial gateways, a bicycle simulator and an emulated ESP32-C3 through one device protocol. It supports authorized remote control, offline delivery, time-series history and reproducible maintenance analytics.
 
-**Python · FastAPI · PostgreSQL / TimescaleDB · SQLite · WebSocket · TypeScript · JavaScript · Docker Compose**
+**Python · FastAPI · PostgreSQL / TimescaleDB · SQLite · WebSocket · TypeScript · JavaScript · scikit-learn · Docker Compose**
 
 ## Architecture
 
@@ -37,6 +37,7 @@ flowchart LR
 
 ## Implemented capabilities
 
+- **Anomaly detection experiments** compare fixed limits, moving averages and Isolation Forest on paired synthetic pump runs. The [interactive comparison](#pump-anomaly-benchmark) shows event timing, missed faults, false alarms and separate communication timeouts.
 - **Time-series history** with [TimescaleDB](docs/deployment.md#timescale), partitioning by observation time, resumable SQLite migration, scoped pagination across archived and pending records, and an administrator view of backlog and connection status.
 - **Device integration:** registered node identities, authenticated telemetry ingestion, heartbeat-based availability, a versioned protocol, and independent industrial and bicycle gateways.
 - **Offline telemetry:** the pump, bicycle and optional BlueBird bridge persist readings locally, then replay unacknowledged samples in order. The [v1 upload protocol](docs/protocol-v1.md) uses per-node sample IDs to return the original receipt after a lost response.
@@ -231,6 +232,26 @@ cloud/.venv/bin/python -m analytics.dashboard \
 Open the printed address (default [http://127.0.0.1:18160/](http://127.0.0.1:18160/)). Select a health window or warning transition to inspect the corresponding point means, slopes, coverage and explanations. View historical health and sensor curves, cleaning diagnostics and sampling gaps. Switch between English and Chinese. The dashboard reads a snapshot of the completed assessment and can run with the cloud and simulators stopped. Stop it with Ctrl+C. See [the analytics documentation](analytics/README.md) for independent per-stage commands and run selection.
 
 The example index and warning thresholds are calibrated for synthetic data. Estimation of real failure probabilities and remaining useful life requires labeled operating data.
+
+## Pump anomaly benchmark
+
+Open [Compare anomaly detectors](http://127.0.0.1:18160/comparison) from the maintenance dashboard after starting Compose. To view the published results on their own, run the following from the repository root with Python 3.11+ and open [the standalone comparison](http://127.0.0.1:18161/).
+
+```bash
+python3 -m analytics.dashboard --comparison analytics/benchmarks/pump-v1.json --port 18161
+```
+
+The experiment uses 20 paired seeds for each of four six-hour scenarios. The chart shows the first seed. The table covers all 20 runs. The following equipment metrics pool the normal, gradual and sudden scenarios, totaling 21,600 evaluation minutes. A new alarm must start inside a fault interval to count as an event detection.
+
+| Detector | Minute F1 | False positive rate | Gradual events detected | Sudden events detected |
+| --- | ---: | ---: | ---: | ---: |
+| Fixed limits | 83.84% | 0.25% | 20/20 | 58/60 |
+| 12-minute moving mean | 83.42% | 2.68% | 20/20 | 37/60 |
+| Isolation Forest | 80.52% | 0.36% | 20/20 | 24/60 |
+
+The moving mean covered the most minutes of gradual degradation (78.57% recall). Fixed limits detected more short faults. In the separate communication experiment, three consecutive missed readings detected all 20 sustained outages with a two-minute delay from the first miss and no false starts. These results characterize synthetic injections. Field validation is still needed.
+
+See the [experiment design and reproduction steps](analytics/README.md#pump-comparison) and [machine-readable results](analytics/benchmarks/pump-v1.json). The benchmark runs offline and cannot issue control commands.
 
 ## Concurrent ingestion benchmark
 

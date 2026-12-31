@@ -41,6 +41,10 @@ h1 { font-size: clamp(27px, 3.15vw, 43px); line-height: 1.2; color: var(--ink); 
 #period,#context,#time,#evidence-time { font-variant-numeric: tabular-nums; }
 #period,.muted,.cursor-label,.point-select { font-size: 13px; }
 #period { text-align: right; }
+.assessment-links { display: grid; justify-items: end; gap: 8px; }
+.comparison-link { color: var(--teal); font-size: 14px; font-weight: 600; }
+.comparison-link::after { content: " →"; }
+.comparison-link:hover { text-decoration: underline; }
 #message { padding: 25px; background: white; border: 1px solid var(--line); border-radius: 10px; }
 .charts-layout { display: grid; grid-template-columns: minmax(0, 2.15fr) minmax(246px, 1fr); gap: 16px; }
 .panel { min-width: 0; border: 1px solid var(--line); background: #fff; border-radius: 12px; overflow: hidden; }
@@ -117,4 +121,5 @@ dd { margin: 0; overflow-wrap: anywhere; font-family: ui-monospace,Consolas,mono
   .quality-point { padding-inline: 15px; }
   td,th { min-width: 68px; }
   #period { text-align: left; }
+  .assessment-links { justify-items: start; }
 }

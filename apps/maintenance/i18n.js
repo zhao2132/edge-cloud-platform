@@ -1,5 +1,6 @@
 "use strict";
 const labels = {
+  compare: ["异常检测对比", "Compare anomaly detectors"],
   brand: ["边缘云平台", "Edge Cloud Platform"], title: ["设备维护分析", "Maintenance analytics"],
   nav: ["页面导航", "Page navigation"], overview: ["总览", "Overview"],
   diagnostics: ["测点诊断", "Point diagnostics"], quality: ["数据质量", "Data quality"],

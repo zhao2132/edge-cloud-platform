@@ -25,6 +25,13 @@ def test_server_exposes_bundled_app_and_one_read_only_snapshot():
 
             status, _, html = fetch("GET", "/")
             assert status == 200 and b"/app.js" in html
+            assert b'href="/comparison"' in html
+            assert b"/comparison.js" in fetch("GET", "/comparison")[2]
+            for asset in ("/comparison.js", "/comparison.css"):
+                assert fetch("HEAD", asset)[0] == 200
+            experiment = json.loads(fetch("GET", "/api/comparison")[2])
+            assert experiment["synthetic"] and experiment["settings"]["minutes"] == 360
+            assert fetch("GET", "/api/comparison/../assessment.db")[0] == 404
             for asset in ("/app.js", "/i18n.js", "/style.css"):
                 assert asset.encode() in html
                 status, headers, body = fetch("HEAD", asset)

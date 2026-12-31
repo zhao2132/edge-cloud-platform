@@ -27,6 +27,7 @@ COPY --from=browser-build /build/sdk/dist/ /app/sdk/typescript/dist/
 COPY simulator/*.py /app/simulator/
 COPY analytics/*.py /app/analytics/
 COPY analytics/profiles/ /app/analytics/profiles/
+COPY analytics/benchmarks/pump-v1.json /app/analytics/benchmarks/pump-v1.json
 COPY demo/run.py demo/maintenance_lab.py demo/benchmark.py demo/benchmark_load.py demo/benchmark_verify.py /app/demo/
 COPY consumers/*.py /app/consumers/
 COPY deployment/*.py /app/deployment/

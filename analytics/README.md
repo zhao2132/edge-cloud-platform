@@ -195,3 +195,54 @@ cloud/.venv/bin/python -m analytics.dashboard \
 页面展示一次已完成的健康评估。选择时间窗可查看设备评分、状态及同一窗口各测点的均值、变化斜率和覆盖率。清洗数据库提供整个清洗区间的采样缺口和质量统计。数据库中有多次评估时，通过 `--run <健康评估UUID>` 选择一次。按 Ctrl+C 停止服务。
 
 Launch the command above from the repository root. The local server serves a snapshot of one assessment in Chinese or English. Select a window or warning transition to inspect its supporting measurements. Include the matching cleaning database for sampling gaps and quality diagnostics. The dashboard can run with the cloud and simulators stopped. Use `--port 0` to select an available port.
+
+<a id="pump-comparison"></a>
+## 泵站异常检测实验 · Pump anomaly benchmark
+
+在维护分析页选择「异常检测对比」，或从仓库根目录单独查看[已发布的结果](benchmarks/pump-v1.json)。页面只读取已完成的实验，不训练模型，不修改云端告警规则。
+
+Open **Compare anomaly detectors** in the maintenance dashboard or run this standalone viewer. It displays the [published results](benchmarks/pump-v1.json) without fitting a model or changing cloud alarm rules.
+
+```sh
+python3 -m analytics.dashboard --comparison analytics/benchmarks/pump-v1.json --port 18161
+```
+
+### 复现 · Reproduction
+
+下列命令使用 Python 3.12。在新的输出路径运行，避免覆盖已有结果。`--traces` 可省略。每轮的 `.jsonl` 只含实际收到的 v1 读数，可用 `analytics.replay` 回放到不同的测试节点。对应的 `.audit.json` 保存预热读数、每分钟的输入、真实区间及各方法的判断。回放按文件顺序发送，不等待模拟时间流逝。缺报实验按预定采样时刻判定。
+
+Use Python 3.12 with fresh output paths. Omit `--traces` to skip detailed exports. Each JSONL contains only received v1 measurements. Use a separate test node for each replay. The corresponding audit JSON retains warm-up data, minute-by-minute inputs, ground truth and decisions. Replay sends records in file order without sleeping. Outage detection uses the scheduled sample times.
+
+```sh
+cloud/.venv/bin/python -m pip install -r analytics/requirements-comparison.txt
+cloud/.venv/bin/python -m analytics.compare --seed 42 --runs 20 \
+  --output analytics/data/comparison-42.json --traces analytics/data/comparison-42
+cloud/.venv/bin/python -m analytics.dashboard --comparison analytics/data/comparison-42.json --port 18161
+```
+
+### 实验设计 · Experiment design
+
+设备 101 每分钟采集温度、振动和流量。测试随机种子为 42 到 61，每轮先预热 11 分钟，再评估 360 分钟。四种工况共享同一种子的健康背景。事件区间包含起点，不含终点。训练和校准各使用独立生成的 2,880 分钟健康数据，标签只用于事后计分。
+
+Device 101 measures temperature, vibration and flow once per minute. Each evaluation seed from 42 to 61 uses the same healthy background across four scenarios. Eleven warm-up minutes precede each 360-minute evaluation. Event intervals include the start and exclude the end. Independent healthy streams provide 2,880 training minutes and 2,880 scored calibration minutes. The detectors receive no labels.
+
+| 工况 · Scenario | 注入方式 · Injection |
+| --- | --- |
+| 正常运行 · Normal | 周期负荷、缓慢波动与仪表噪声。Periodic demand, slowly varying load and sensor noise. |
+| 逐渐恶化 · Gradual | 每轮一次，温度和振动升高，流量降低。One ramp per run with rising temperature and vibration and declining flow. |
+| 突发异常 · Sudden | 每轮三次。A 1–3 minute vibration burst, a 4–10 minute flow drop and a 10–24 minute combined upset, each followed by recovery. |
+| 通信中断 · Outage | 一次持续 15–45 分钟的断线，另有一次单帧和一次双帧缺报。One sustained outage of 15–45 minutes, plus one single-frame and one two-frame loss. |
+
+固定阈值取三个测点中绝对标准分数的最大值。滑动均值先计算当前及之前 11 分钟的均值，再按相同基线打分。孤立森林用 128 棵树，每棵最多取 256 个健康样本。三种方法分别取独立校准分数的第 99.5 百分位，超过阈值才告警。阈值在评估前冻结。
+
+Fixed limits use the maximum absolute z-score across the three channels. The moving mean uses the same reference mean and scale after averaging the current and previous 11 measurements. [Isolation Forest](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.IsolationForest.html) uses 128 trees, up to 256 training samples per tree and the negative of `score_samples`. Each method freezes its own 99.5th percentile calibration cutoff before evaluation. Only scores strictly above the cutoff trigger an alert.
+
+### 计分 · Scoring
+
+设备汇总只合并前三种工况，共 21,600 个评估分钟。正常分钟被判为异常的比例为误报率。故障结束后告警未消退的分钟也计入误报。每段连续告警只记一次触发。只有异常区间内新触发的告警算检出，漏检单列，延迟统计只包含已检出事件。首次变化即为逐渐恶化的起点，早期信号可能弱于噪声。
+
+Equipment metrics pool 21,600 minutes across the first three scenarios. False positive rate is FP / (FP + TN), including alarm tails after a fault. Each continuous alarm has one start. Event detection requires a new start within the labelled interval. Latency is measured from injection to the first such start. Misses are counted separately and excluded from delay percentiles. Gradual faults start at the first injected change, even when it is smaller than sensor noise.
+
+通信中断独立比较连续缺报 1、3、5 次的策略。短暂缺报属于负例。延迟以首次缺报为零时刻。数据为合成样本，仅用于比较指定工况下的算法表现。
+
+The separate communication evaluation compares one, three and five consecutive misses. Brief losses are negative controls. Delay starts at the first missing slot, so the third missed reading is two minutes later. Results apply to this synthetic workload and do not establish predictive accuracy on real equipment.

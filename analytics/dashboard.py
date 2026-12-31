@@ -10,20 +10,31 @@ from analytics.maintenance_report import build_report
 
 
 ASSETS = Path(__file__).resolve().parents[1] / "apps" / "maintenance"
+DEFAULT_COMPARISON = Path(__file__).resolve().parent / "benchmarks" / "pump-v1.json"
 MEDIA_TYPES = {"index.html": "text/html", "style.css": "text/css",
-               "app.js": "text/javascript", "i18n.js": "text/javascript"}
+               "app.js": "text/javascript", "i18n.js": "text/javascript",
+               "comparison.html": "text/html", "comparison.css": "text/css",
+               "comparison.js": "text/javascript"}
 
 
-def create_server(report, port, *, container=False):
+def create_server(report, port, *, container=False, comparison=DEFAULT_COMPARISON):
     """Freeze the report and shipped assets for the lifetime of this preview."""
-    routes = {
-        "/api/report": ("application/json", json.dumps(
-            report, ensure_ascii=False, allow_nan=False, separators=(",", ":")
-        ).encode("utf-8"))
-    }
+    experiment = json.loads(comparison.read_text(encoding="utf-8"))
+    if (not isinstance(experiment, dict) or experiment.get("schema") != "pump-comparison-v1"
+            or experiment.get("synthetic") is not True):
+        raise ValueError("Expected a synthetic pump comparison.")
+    routes = {}
+    for url, data in (("/api/report", report), ("/api/comparison", experiment)):
+        if data is not None:
+            routes[url] = ("application/json", json.dumps(
+                data, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+            ).encode("utf-8"))
     for name, content_type in MEDIA_TYPES.items():
         asset = ASSETS / name
         routes["/" + name] = (content_type, asset.read_bytes())
+    routes["/comparison"] = routes["/comparison.html"]
+    if report is None:
+        routes["/index.html"] = routes["/comparison"]
     routes["/"] = routes["/index.html"]
 
     class Handler(BaseHTTPRequestHandler):
@@ -65,20 +76,25 @@ def create_server(report, port, *, container=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--health-db", required=True, type=Path, help="health assessment SQLite database")
+    parser.add_argument("--health-db", type=Path, help="health assessment SQLite database")
+    parser.add_argument("--comparison", type=Path, help="synthetic benchmark JSON, optionally served alone")
     parser.add_argument("--run", help="assessment UUID (required for a database with multiple runs)")
     parser.add_argument("--clean-db", type=Path, help="matching cleaning database for quality and gap details")
     parser.add_argument("--port", type=int, default=18160, help="loopback port, or 0 for an available port")
     parser.add_argument("--container", action="store_true",
                         help="bind inside a container; publish the same port to host loopback only")
     args = parser.parse_args()
+    if not args.health_db and (not args.comparison or args.run or args.clean_db):
+        parser.error("Supply --health-db for an assessment or --comparison for an experiment.")
     if not 0 <= args.port <= 65535:
         parser.error("--port must be between 0 and 65535.")
     try:
-        report = build_report(args.health_db, run_id=args.run, clean_db=args.clean_db)
-        with create_server(report, args.port, container=args.container) as server:
+        report = build_report(args.health_db, run_id=args.run, clean_db=args.clean_db) if args.health_db else None
+        with create_server(report, args.port, container=args.container,
+                           comparison=args.comparison or DEFAULT_COMPARISON) as server:
             print(f"Maintenance dashboard: http://127.0.0.1:{server.server_port}/", flush=True)
-            print(f"Assessment: {report['run_id']}", flush=True)
+            if report:
+                print(f"Assessment: {report['run_id']}", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:
         pass
